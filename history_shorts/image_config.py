@@ -53,7 +53,7 @@ def _check_size(ctx: Ctx, size: tuple[int, int] | None) -> None:
 
 def _planes(ctx: Ctx, layer: ImageLayer, depth: Depth | None, base: Path) -> list[ImagePlaneLayer]:
     """The drawn planes of one image layer; ``ctx`` is the layer's path."""
-    caption = layer.credit if layer.kind == "photo" else ""
+    caption = layer.credit
 
     def plane(path: Path, plane_depth: Depth, first: bool) -> ImagePlaneLayer:
         return ImagePlaneLayer(

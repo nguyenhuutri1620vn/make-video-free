@@ -37,6 +37,7 @@ SLIDE_STEPS: Final = (
     "tag",
     "title",
     "subtitle",
+    "caption",
     "progress_bar",
     "footer",
 )
@@ -299,6 +300,10 @@ def _step_tag(ctx: SlideContext, state: SlideState) -> None:
     chrome.draw_tag(state.image(), ctx.script.slides[ctx.slide_index].tag, ctx.theme)
 
 
+def _step_caption(ctx: SlideContext, state: SlideState) -> None:
+    chrome.draw_slide_image_caption(state.image(), ctx.script.slides[ctx.slide_index], ctx.theme)
+
+
 def _step_progress_bar(ctx: SlideContext, state: SlideState) -> None:
     if ctx.theme.chrome.progress_bar:
         chrome.draw_progress_bar(state.image(), ctx.theme, ctx.slide_index, len(ctx.script.slides))
@@ -320,6 +325,7 @@ STEP_FUNCTIONS: Mapping[str, StepFunction] = {
     "tag": _step_tag,
     "title": _step_title,
     "subtitle": _step_subtitle,
+    "caption": _step_caption,
     "progress_bar": _step_progress_bar,
     "footer": _step_footer,
 }

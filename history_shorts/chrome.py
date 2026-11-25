@@ -8,15 +8,20 @@ Geometry is copied from the approved prototype (``lac.frame``, ``lac.tag_pill``,
 
 from __future__ import annotations
 
-from typing import Final
+import math
+from typing import TYPE_CHECKING, Final
 
 from PIL import Image, ImageDraw
 
 from history_shorts.canvas import Canvas
 from history_shorts.config import Palette, Theme, WavesSpec
+from history_shorts.image_config import slide_images
 from history_shorts.layout import CANVAS_W
 from history_shorts.primitives import Box
 from history_shorts.text import font
+
+if TYPE_CHECKING:
+    from history_shorts.script_config import Slide
 
 # --- frame -----------------------------------------------------------------------------
 FRAME_OUTER_INSET: Final = 40
@@ -220,3 +225,56 @@ def draw_footer(img: Image.Image, theme: Theme) -> None:
     draw.text(
         (FOOTER_CENTER_X - width / 2, FOOTER_TOP), text, font=face, fill=theme.palette["gold_dk"]
     )
+
+
+# --------------------------------------------------------------------------------------
+# Image caption (M13): photo credit or the AI-illustration label, in the fixed chrome
+# --------------------------------------------------------------------------------------
+
+CAPTION_INSET: Final = 12  # px from the box's right and bottom edges
+CAPTION_SHEAR: Final = 0.2  # slant of the italic (the subtitle font has no italic face)
+CAPTION_JOIN: Final = " · "
+
+
+def caption_text(slide: Slide, theme: Theme) -> str:
+    """The credit of a photo, ``theme.image.label`` for an illustration (followed by its
+    credit when it has one); ``""`` when the slide has no image."""
+    images = slide_images(slide)
+    if not images:
+        return ""
+    first = images[0]
+    if first.kind == "photo":
+        return first.caption
+    return CAPTION_JOIN.join(part for part in (theme.image.label, first.caption) if part)
+
+
+def draw_image_caption(img: Image.Image, text: str, box: Box, theme: Theme) -> None:
+    """Italic ``text`` right-aligned ``CAPTION_INSET`` px inside the bottom-right of ``box``."""
+    spec = theme.image
+    face = font(theme.fonts.subtitle, spec.caption_size)
+    _, _, right_f, bottom_f = face.getbbox(text)
+    right, bottom = math.ceil(right_f), math.ceil(bottom_f)
+    pad = round(spec.caption_size * CAPTION_SHEAR) + 1
+    mask = Image.new("L", (right + pad * 2, bottom + 2), 0)
+    ImageDraw.Draw(mask).text((pad, 0), text, font=face, fill=255)
+    # x_src = x + shear * (y - baseline): slants the glyph tops to the right
+    shear = CAPTION_SHEAR
+    mask = mask.transform(
+        mask.size,
+        Image.Transform.AFFINE,
+        (1, shear, -shear * mask.height, 0, 1, 0),
+        Image.Resampling.BICUBIC,
+    )
+    mask = mask.point(lambda v: round(v * spec.caption_alpha))
+    x = round(box.x1) - CAPTION_INSET - (right + pad)
+    y = round(box.y1) - CAPTION_INSET - bottom
+    img.paste(Image.new("RGB", mask.size, theme.palette[spec.caption_color]), (x - pad, y), mask)
+
+
+def draw_slide_image_caption(img: Image.Image, slide: Slide, theme: Theme) -> None:
+    """The slide's image caption, if it has one, at the corner of its image box."""
+    from history_shorts.scene.image import image_box  # scene imports compose imports chrome
+
+    text = caption_text(slide, theme)
+    if text:
+        draw_image_caption(img, text, image_box(slide_images(slide)[0], theme.image), theme)

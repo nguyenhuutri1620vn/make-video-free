@@ -390,6 +390,7 @@ def _chrome_plane(ctx: SlideContext, text_in: bool) -> FloatRGBA:
             for font in TEXT_FONTS:
                 lines = tuple(ln for ln in plan.lines if ln.font_key == font)
                 draw_text(image, replace(plan, lines=lines), theme)
+        chrome.draw_slide_image_caption(image, slide, theme)
         if theme.chrome.progress_bar:
             chrome.draw_progress_bar(image, theme, ctx.slide_index, len(ctx.script.slides))
         if theme.chrome.footer.enabled:

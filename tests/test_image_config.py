@@ -98,7 +98,7 @@ def test_image_without_planes_expands_to_one_mid_plane(tmp_path: Path) -> None:
     assert isinstance(layer, ImagePlaneLayer)
     assert layer.depth == "mid"
     assert layer.file == (tmp_path / "a.png").resolve()
-    assert layer.first and layer.caption == ""
+    assert layer.first and layer.caption == ""  # no credit given
     assert scene.depths == ("mid",)
     assert slide_images(script.slides[0]) == (layer,)
 
