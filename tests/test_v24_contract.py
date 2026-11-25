@@ -33,7 +33,7 @@ def _load(tmp_script: ScriptFactory, item: dict[str, Any], version: str = "2.4")
 
 
 def test_version() -> None:
-    assert WARRIOR_SCHEMA_VERSION == "2.4" and SUPPORTED_SCHEMA_VERSIONS[-1] == "2.4"
+    assert WARRIOR_SCHEMA_VERSION == "2.4" and "2.4" in SUPPORTED_SCHEMA_VERSIONS
 
 
 def test_fields_load(tmp_script: ScriptFactory) -> None:

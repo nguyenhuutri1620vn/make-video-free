@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from history_shorts.errors import Issue, Issues
+from history_shorts.image_config import resolve_images, slide_images
 from history_shorts.narration import MAX_NARRATION_CHARS, normalise, pause_problems
 from history_shorts.scene_config import (
     PLANE_KEY,
@@ -33,18 +34,21 @@ NARRATED_SCHEMA_VERSION = "2.1"  # adds slide ``id`` and ``narration`` (spec A.1
 LIVING_SCHEMA_VERSION = "2.2"  # adds living slides and synthesized sound cues (M9)
 ANIMATED_SCHEMA_VERSION = "2.3"  # adds redrawn scene motion and character animation (M10)
 WARRIOR_SCHEMA_VERSION = "2.4"  # adds the warrior kit fields and props (M12)
+IMAGE_SCHEMA_VERSION = "2.5"  # adds the image layer (M13)
 SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = (
     SCRIPT_SCHEMA_VERSION,
     NARRATED_SCHEMA_VERSION,
     LIVING_SCHEMA_VERSION,
     ANIMATED_SCHEMA_VERSION,
     WARRIOR_SCHEMA_VERSION,
+    IMAGE_SCHEMA_VERSION,
 )
 SCHEMA_LEVELS: Mapping[str, int] = {v: n for n, v in enumerate(SUPPORTED_SCHEMA_VERSIONS)}
 NARRATED_LEVEL = 1
 LIVING_LEVEL = 2
 ANIMATED_LEVEL = 3
 WARRIOR_LEVEL = 4
+IMAGE_LEVEL = 5
 SLIDE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
 MAX_TAG_CHARS = 28
@@ -87,6 +91,7 @@ A2_KEYS: tuple[str, ...] = ("transition", "tone", "text_in", "sfx", "music_cut")
 V22_KEYS: tuple[str, ...] = ("living", "particles", "auto_sfx")
 V23_KEYS: tuple[str, ...] = ("actions",)
 V23_LAYER_TYPES: tuple[str, ...] = ("artwork",)  # layer types new in 2.3 (M11)
+V25_LAYER_TYPES: tuple[str, ...] = ("image",)  # layer types new in 2.5 (M13)
 # characters.actions.ACTIONS; kept here so the script parser does not import drawing code
 ACTION_NAMES: tuple[str, ...] = ("rally", "bow", "kneel", "sit", "stand_up", "raise_flag", "look")
 _ACTION_KEYS = ("who", "do", "at", "duration")
@@ -498,6 +503,16 @@ def _check_v24_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
             where.at("role").error(message)
 
 
+def _check_v25_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
+    """Everything new in 2.5 (M13): so far the ``image`` layer type."""
+    message = f'requires schema_version "{IMAGE_SCHEMA_VERSION}"'
+    scene = obj.get("scene")
+    layers = scene.get("layers") if isinstance(scene, dict) else None
+    for n, layer in enumerate(layers if isinstance(layers, list) else []):
+        if isinstance(layer, dict) and layer.get("type") in V25_LAYER_TYPES:
+            ctx.at("scene").at("layers").idx(n).at("type").error(message)
+
+
 def _parse_action(ctx: Ctx, raw: object) -> SlideAction | None:
     obj = ctx.mapping(raw, _ACTION_KEYS)
     if not obj:
@@ -532,6 +547,8 @@ def _check_version_keys(ctx: Ctx, obj: Mapping[str, Any], level: int) -> None:
         _check_v23_keys(ctx, obj)
     if level < WARRIOR_LEVEL:
         _check_v24_keys(ctx, obj)
+    if level < IMAGE_LEVEL:
+        _check_v25_keys(ctx, obj)
 
 
 def _parse_slide(
@@ -552,12 +569,15 @@ def _parse_slide(
         if "duration" in obj
         else None
     )
-    return Slide(
+    scene = parse_scene(ctx.at("scene"), obj["scene"]) if "scene" in obj else None
+    if isinstance(scene, LayerScene):
+        scene = resolve_images(ctx.at("scene"), obj, scene, base)
+    slide = Slide(
         tag=_text(ctx, obj, "tag", max_chars=MAX_TAG_CHARS),
         title=_text(ctx, obj, "title", required=True, max_chars=MAX_TITLE_CHARS),
         subtitle=_text(ctx, obj, "subtitle", max_chars=MAX_SUBTITLE_CHARS),
         duration=duration,
-        scene=parse_scene(ctx.at("scene"), obj["scene"]) if "scene" in obj else None,
+        scene=scene,
         motion=_motion(ctx, obj, narrated),
         claim=claim,
         source=source,
@@ -573,6 +593,9 @@ def _parse_slide(
         auto_sfx=ctx.bool_(obj, "auto_sfx", default=True),
         actions=_parse_actions(ctx, obj),
     )
+    if claim and any(image.kind == "illustration" for image in slide_images(slide)):
+        ctx.at("claim").error("an AI illustration cannot carry a claim")
+    return slide
 
 
 def _check_slide_ids(pairs: list[tuple[Ctx, Slide | None]]) -> None:

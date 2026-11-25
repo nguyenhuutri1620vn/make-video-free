@@ -229,7 +229,7 @@ def test_top_level_errors(tmp_script: ScriptFactory) -> None:
     path = tmp_script(slides="nope", sources=[1, ""], extra={"schema_version": "1.1", "title": ""})
     assert sorted(_errors(path)) == [
         "script.json › schema_version: unsupported schema_version"
-        ' "1.1" (expected "2.0" or "2.1" or "2.2" or "2.3" or "2.4")',
+        ' "1.1" (expected "2.0" or "2.1" or "2.2" or "2.3" or "2.4" or "2.5")',
         "script.json › slides: must be an array",
         "script.json › sources[0]: must be a non-empty string or an object",
         "script.json › sources[1]: must be a non-empty string or an object",
@@ -586,7 +586,7 @@ def test_unknown_layer_type_lists_allowed(tmp_script: ScriptFactory) -> None:
         "characters, boat, birds, lotus, drum, gong, temple, map, scroll, elephant, "
         "stilt_house, banners, regalia, fallen_flags, sail_boat, lone_path, lanterns, "
         "tablet, horse, citadel, bamboo_village, furnace, plinth, artwork, arrowheads, mould, "
-        "dig_site, crossbow, turtle, excavation"
+        "dig_site, crossbow, turtle, excavation, image"
     )
 
 
