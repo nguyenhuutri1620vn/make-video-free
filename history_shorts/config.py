@@ -343,6 +343,24 @@ class SfxSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ImageSpec:
+    """Image layers (M13): caption label and style, frame lines and fill feather.
+
+    Colours are palette keys; sizes are canvas pixels.
+    """
+
+    label: str = "Ảnh minh hoạ"  # caption of an illustration
+    caption_size: int = 22
+    caption_color: str = "gold_lt"
+    caption_alpha: float = 0.85
+    frame_margin: int = 60  # inset of the framed photo's box from the visual region
+    frame_width: int = 6  # outer frame line; the inner line is a third of it
+    frame_gap: int = 8  # between the two frame lines
+    frame_color: str = "gold"
+    feather_px: int = 28  # fade of a fill image at the top and bottom of the visual region
+
+
+@dataclass(frozen=True, slots=True)
 class Theme:
     schema_version: str
     name: str
@@ -360,6 +378,7 @@ class Theme:
     tones: Mapping[str, ToneSpec] = field(default_factory=lambda: DEFAULT_TONES)
     living: LivingSpec = field(default_factory=LivingSpec)
     sfx: SfxSpec = field(default_factory=SfxSpec)
+    image: ImageSpec = field(default_factory=ImageSpec)
 
 
 # --------------------------------------------------------------------------------------
@@ -382,6 +401,7 @@ _THEME_KEYS = (
     "tones",
     "living",
     "sfx",
+    "image",
 )
 
 
@@ -696,6 +716,37 @@ def _parse_sfx(ctx: Ctx, data: Mapping[str, Any]) -> SfxSpec:
     )
 
 
+IMAGE_SPEC_KEYS: Final = (
+    "label",
+    "caption_size",
+    "caption_color",
+    "caption_alpha",
+    "frame_margin",
+    "frame_width",
+    "frame_gap",
+    "frame_color",
+    "feather_px",
+)
+
+
+def _parse_image_spec(ctx: Ctx, data: Mapping[str, Any], palette: Palette) -> ImageSpec:
+    """The optional ``image`` block (M13); every key has a default."""
+    obj = ctx.section(data, "image", IMAGE_SPEC_KEYS)
+    im, d = ctx.at("image"), ImageSpec()
+    colors = palette.keys()
+    return ImageSpec(
+        label=unicodedata.normalize("NFC", im.str_(obj, "label", default=d.label)),
+        caption_size=im.int_(obj, "caption_size", default=d.caption_size, lo=8, hi=96),
+        caption_color=im.choice(obj, "caption_color", colors, default=d.caption_color),
+        caption_alpha=im.num(obj, "caption_alpha", default=d.caption_alpha, lo=0, hi=1),
+        frame_margin=im.int_(obj, "frame_margin", default=d.frame_margin, lo=0, hi=200),
+        frame_width=im.int_(obj, "frame_width", default=d.frame_width, lo=0, hi=30),
+        frame_gap=im.int_(obj, "frame_gap", default=d.frame_gap, lo=0, hi=40),
+        frame_color=im.choice(obj, "frame_color", colors, default=d.frame_color),
+        feather_px=im.int_(obj, "feather_px", default=d.feather_px, lo=0, hi=200),
+    )
+
+
 def _parse_theme(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Theme:
     for key in data:
         if key not in _THEME_KEYS:
@@ -733,6 +784,7 @@ def _parse_theme(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Theme:
         tones=_parse_tones(ctx, data),
         living=_parse_living(ctx, data, palette),
         sfx=_parse_sfx(ctx, data),
+        image=_parse_image_spec(ctx, data, palette),
     )
 
 
@@ -772,6 +824,7 @@ __all__ = [
     "GoldLeafSpec",
     "GroundLayer",
     "HillsLayer",
+    "ImageSpec",
     "Issue",
     "Layer",
     "LayerScene",
