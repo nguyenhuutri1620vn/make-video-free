@@ -33,15 +33,17 @@ def _f(value: float) -> str:
 
 def eased(frames: int, easing: Easing = "both") -> str:
     """Progress 0 → 1 over ``frames`` output frames. ``both`` has soft ends; ``in`` is soft at
-    the start and linear at the end, ``out`` the reverse, ``none`` linear (``continue``
-    chains: the linear halves meet at the same speed, so the camera does not stop)."""
+    the start and ends at the linear speed, ``out`` the reverse, ``none`` is linear (``continue``
+    chains: the halves meet at the same speed, so the camera does not slow at a join)."""
     t = f"min(on/{frames},1)"
+    # Parenthesised as a whole: callers multiply by it and subtract it from 1. The slopes
+    # match at joins: "in" ends at slope 1 like "none" (t), and "out" starts at slope 1.
     if easing == "in":
-        return f"1-cos(PI*{t}/2)"
+        return f"({t}*{t}*(2-{t}))"
     if easing == "out":
-        return f"sin(PI*{t}/2)"
+        return f"({t}*(1+{t}-{t}*{t}))"
     if easing == "none":
-        return t
+        return f"({t})"
     return f"(1-cos(PI*{t}))/2"
 
 
