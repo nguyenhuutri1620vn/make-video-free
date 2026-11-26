@@ -113,3 +113,64 @@ def test_gallery_writes_artwork_sheet(theme_dir: Path, tmp_path: Path) -> None:
     assert main(["gallery", "--out", str(out), "--theme", str(theme_dir)]) == 0
     sheet = tmp_path / "gallery_artwork.png"
     assert sheet.is_file() and Image.open(sheet).size[0] > 0
+
+
+# --------------------------------------------------------------------------------------
+# M14: --dir, a script's own artwork folder (AC-58)
+# --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def art_dir(tmp_path: Path) -> Path:
+    folder = tmp_path / "video" / "artwork" / ".tmp"
+    folder.mkdir(parents=True)
+    (folder / "my_torch.json").write_text(json.dumps(TORCH), encoding="utf-8")
+    return folder
+
+
+def test_check_dir_ok(theme_dir: Path, art_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["artwork", "check", "--theme", str(theme_dir), "--dir", str(art_dir)]
+    assert main([*args, "--name", "my_torch"]) == 0
+    out = capsys.readouterr().out
+    assert "my_torch: ok" in out
+    assert "torch: ok" not in out.replace("my_torch: ok", "")  # the theme library is not read
+
+
+def test_check_dir_reports_file_errors(
+    theme_dir: Path, art_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = {"artwork": "1", "parts": [{"id": "x", "rect": [0, 0, 1, 1], "fill": {"color": "nope"}}]}
+    (art_dir / "bad.json").write_text(json.dumps(bad), encoding="utf-8")
+    args = ["artwork", "check", "--theme", str(theme_dir), "--dir", str(art_dir), "--name", "bad"]
+    assert main(args) != 0
+    out = capsys.readouterr().out
+    assert "ERROR artwork/bad.json › parts[0].fill.color: unknown palette key 'nope'" in out
+
+
+def test_check_dir_unknown_name(
+    theme_dir: Path, art_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["artwork", "check", "--theme", str(theme_dir), "--dir", str(art_dir)]
+    assert main([*args, "--name", "torch"]) != 0  # theme names are not in --dir
+    out = capsys.readouterr().out
+    assert "ERROR unknown artwork 'torch'" in out
+    assert str(art_dir.resolve()) in out
+
+
+def test_preview_dir_writes_png(
+    theme_dir: Path, art_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = art_dir / "my_torch.png"
+    args = ["artwork", "preview", "--theme", str(theme_dir), "--dir", str(art_dir)]
+    assert main([*args, "--name", "my_torch", "--out", str(out), "--phases", "1"]) == 0
+    assert out.is_file() and out.stat().st_size > 0
+    assert Image.open(out).size[0] == PREVIEW_CELL_W
+    assert f"Wrote preview to {out}" in capsys.readouterr().out
+
+
+def test_check_without_dir_unchanged(
+    theme_dir: Path, art_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["artwork", "check", "--theme", str(theme_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "torch: ok" in out and "my_torch" not in out

@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING, Final
 
 from history_shorts import __version__
 from history_shorts.audio import AudioPlan
@@ -27,6 +28,10 @@ from history_shorts.errors import HistoryShortsError, Issue, Issues, ValidationF
 from history_shorts.ffmpeg import TextLayer
 from history_shorts.living.motion import resolve_motions
 from history_shorts.living.types import LivingClip
+
+if TYPE_CHECKING:
+    from history_shorts.artwork.load import ArtworkLibrary
+
 from history_shorts.video import (
     DEFAULT_MUSIC_VOLUME,
     DEFAULT_SFX_VOLUME,
@@ -472,21 +477,35 @@ def _artwork_theme(args: argparse.Namespace) -> Theme | None:
     return theme
 
 
-def _cmd_artwork_check(args: argparse.Namespace) -> int:
-    """Validate the theme's artwork library, or one file of it (M11)."""
-    from history_shorts.artwork.load import library_for
+def _artwork_source(args: argparse.Namespace, theme: Theme) -> ArtworkLibrary:
+    """``--dir`` (a script's own artwork folder, M14) or else the theme's library."""
+    from history_shorts.artwork.load import ArtworkLibrary, library_for
+
+    directory: Path | None = args.dir
+    return ArtworkLibrary(directory.resolve()) if directory is not None else library_for(theme)
+
+
+def _unknown_artwork(args: argparse.Namespace, library: ArtworkLibrary, name: str) -> str:
     from history_shorts.checks import unknown_artwork_message
 
+    message = unknown_artwork_message(name, library.names(), library.directory)
+    if args.dir is not None and str(library.directory) not in message:
+        message += f" (in {library.directory})"
+    return message
+
+
+def _cmd_artwork_check(args: argparse.Namespace) -> int:
+    """Validate the theme's artwork library (or ``--dir``), or one file of it (M11, M14)."""
     theme = _artwork_theme(args)
     if theme is None:
         return ValidationFailed.exit_code
-    library = library_for(theme)
+    library = _artwork_source(args, theme)
     names = library.names()
     if args.name is None and not names:
         print(f"no artwork in {library.directory}")
         return EXIT_OK
     if args.name is not None and args.name not in names:
-        print(f"ERROR {unknown_artwork_message(args.name, names, library.directory)}")
+        print(f"ERROR {_unknown_artwork(args, library, args.name)}")
         return EXIT_ERROR
     issues: list[Issue] = []
     for name in [args.name] if args.name else names:
@@ -501,20 +520,18 @@ def _cmd_artwork_check(args: argparse.Namespace) -> int:
 
 def _cmd_artwork_preview(args: argparse.Namespace) -> int:
     """Write the object at ``--phases`` loop phases side by side as one PNG (M11)."""
-    from history_shorts.artwork.load import library_for
-    from history_shorts.checks import unknown_artwork_message
     from history_shorts.gallery import artwork_preview
     from history_shorts.render import write_png
 
     theme = _artwork_theme(args)
     if theme is None:
         return ValidationFailed.exit_code
-    library = library_for(theme)
+    library = _artwork_source(args, theme)
     if args.name not in library.names():
-        print(f"ERROR {unknown_artwork_message(args.name, library.names(), library.directory)}")
+        print(f"ERROR {_unknown_artwork(args, library, args.name)}")
         return EXIT_ERROR
     try:
-        image = artwork_preview(theme, args.name, args.phases)
+        image = artwork_preview(theme, args.name, args.phases, library)
     except ValidationFailed as exc:
         return _print_report(exc.issues.items)
     out: Path = args.out
@@ -528,17 +545,22 @@ def _cmd_artwork_preview(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+DIR_HELP: Final = "artwork folder to read instead of the theme library (palette from --theme)"
+
+
 def _add_artwork_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     artwork = sub.add_parser("artwork", help="check or preview the theme's artwork files (M11)")
     actions = artwork.add_subparsers(dest="artwork_command", required=True)
     check = actions.add_parser("check", help="validate the artwork library or one file")
     check.add_argument("--name", help="one artwork name (default: every file)")
+    check.add_argument("--dir", type=Path, help=DIR_HELP)
     _add_theme_option(check)
     check.set_defaults(run=_cmd_artwork_check)
     preview = actions.add_parser("preview", help="PNG of one artwork at several loop phases")
     preview.add_argument("--name", required=True, help="artwork name")
     preview.add_argument("--out", type=Path, required=True, help="output PNG")
     preview.add_argument("--phases", type=int, default=4, choices=range(1, 13), metavar="1-12")
+    preview.add_argument("--dir", type=Path, help=DIR_HELP)
     _add_theme_option(preview)
     preview.set_defaults(run=_cmd_artwork_preview)
 

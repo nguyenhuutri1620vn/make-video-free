@@ -20,7 +20,7 @@ from typing import Final
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from history_shorts.artwork.load import library_for
+from history_shorts.artwork.load import ArtworkLibrary, library_for
 from history_shorts.artwork.model import Artwork
 from history_shorts.artwork.path import path_bounds
 from history_shorts.canvas import Canvas
@@ -368,25 +368,30 @@ def _artwork_scale(art: Artwork) -> float:
     )
 
 
-def artwork_cell(theme: Theme, name: str, phase: float) -> FloatImage:
-    """One preview cell: ``name`` at loop ``phase`` on the lacquer ground."""
+def artwork_cell(
+    theme: Theme, name: str, phase: float, library: ArtworkLibrary | None = None
+) -> FloatImage:
+    """One preview cell: ``name`` (from ``library``, default the theme's) at loop ``phase``
+    on the lacquer ground."""
     from history_shorts.compose import EggshellCache
     from history_shorts.scene.artwork import draw_artwork_at
 
-    art = library_for(theme).get(name, theme.palette)
+    art = (library or library_for(theme)).get(name, theme.palette)
     scale = _artwork_scale(art)
     layer = ArtworkLayer(name, CANVAS_W / 2, PREVIEW_GROUND_Y, scale, 1)
     ctx = DrawContext(theme, theme.palette, theme.seed, 0, EggshellCache())
-    full = draw_artwork_at(canvas_ground(theme), layer, ctx, 1, phase)
+    full = draw_artwork_at(canvas_ground(theme), layer, ctx, 1, phase, art=art)
     box = _artwork_crop(art, scale)
     image = Image.fromarray((np.clip(full, 0, 1) * 255).astype(np.uint8), "RGB")
     cell = image.crop((round(box.x0), round(box.y0), round(box.x1), round(box.y1)))
     return np.asarray(np.asarray(cell, dtype=np.float32) / 255, dtype=np.float32)
 
 
-def artwork_preview(theme: Theme, name: str, phases: int = 4) -> Image.Image:
+def artwork_preview(
+    theme: Theme, name: str, phases: int = 4, library: ArtworkLibrary | None = None
+) -> Image.Image:
     """``phases`` cells side by side: the object at phase 0, 1/n, 2/n, ..."""
-    cells = [artwork_cell(theme, name, k / phases) for k in range(phases)]
+    cells = [artwork_cell(theme, name, k / phases, library) for k in range(phases)]
     strip = np.concatenate(cells, axis=1)
     return Image.fromarray((np.clip(strip, 0, 1) * 255).astype(np.uint8), "RGB")
 
