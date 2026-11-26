@@ -256,10 +256,10 @@ With `"schema_version": "2.5"` a scene may hold your own picture files (the rend
 ```json
 { "type": "image", "file": "images/s1.jpg", "kind": "photo", "credit": "Nguồn: Wikimedia Commons" }
 { "type": "image", "file": "images/s2.png", "kind": "illustration", "fit": "fill", "focus": [0.4, 0.5],
-  "planes": { "far": "s2_far.png", "mid": "s2_mid.png", "near": "s2_near.png" } }
+  "planes": { "far": "images/s2_far.png", "mid": "images/s2_mid.png", "near": "images/s2_near.png" } }
 ```
 
-A photo needs a `credit` (at most 80 characters, optional for an illustration) and sits in a gold frame by default; an illustration fills the scene, is always captioned "Ảnh minh hoạ" (followed by " · credit" when it has one) and cannot be on a `claim` slide. Living slides move `planes` by depth. New: motions `continue`, `push_in`; transitions `zoomthrough`, `depthfade`; particles `mist`, `smoke`, `rain`, `light_rays` (or an array of two). Details: spec A.8.
+Every path (`file` and each `planes` file) is relative to the script folder. A photo needs a `credit` (at most 80 characters, optional for an illustration), sits in a gold frame by default with its credit under the frame, and gets no sheen; an illustration fills the scene, is always captioned "Ảnh minh hoạ" (followed by " · credit" when it has one) and cannot be on a `claim` slide. Living slides move `planes` by depth. New: motions `continue`, `push_in`; transitions `zoomthrough`, `depthfade`; particles `mist`, `smoke`, `rain`, `light_rays` (or an array of two). Details: spec A.8.
 
 ### Sources workflow
 

@@ -1019,18 +1019,19 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 
 | Field | Required | Notes |
 |-------|----------|-------|
-| `file` | yes | PNG or JPEG, relative to the script. Must exist and open as an image; a short side under 768 px is a warning. |
+| `file` | yes | PNG or JPEG, relative to the script folder. Must exist and decode (validation decodes it, at reduced size for JPEG, so a truncated file is an error there and not at render time); a short side under 768 px is a warning. 16-bit gray PNGs are scaled to 8 bits. |
 | `kind` | yes | `photo` (a real picture) or `illustration` (an AI image). |
-| `fit` | no | `fill` (default for `illustration`): covers the visual region inside the gold frame, centre-cropped on `focus`, faded at its top and bottom edge (theme `image.feather_px`). `frame` (default for `photo`): the whole picture inside a lacquer "artefact" frame (two gold lines) on the lacquer ground. |
-| `focus` | no | `[u, v]`, 0–1 each, default `[0.5, 0.5]`: crop centre, and the point `push_in` and `zoomthrough` move toward. |
-| `planes` | no | `{ "far", "mid", "near" }`: three PNG files of the same pixel size as `file` (RGBA cut-outs made elsewhere). Only with `fit: fill`; not together with `plane`. Without it the whole image is one plane (`mid`, or the layer's `plane`). |
-| `credit` | photo: yes; illustration: no | Source line in the caption, at most 80 characters. |
+| `fit` | no | `fill` (default for `illustration`): covers the visual region inside the gold frame, centre-cropped on `focus`, faded at its top and bottom edge (theme `image.feather_px`). `frame` (default for `photo`): the whole picture inside a lacquer "artefact" frame (two gold lines) on the lacquer ground; see "Framed layout" below. |
+| `focus` | no | `[u, v]`, 0–1 each, default `[0.5, 0.5]`: crop centre, and the point `push_in` moves toward. |
+| `planes` | no | `{ "far", "mid", "near" }`: three PNG files of the same pixel size as `file` (RGBA cut-outs made elsewhere), each path relative to the script folder like `file`. Only with `fit: fill`; not together with `plane`. Without it the whole image is one plane (`mid`, or the layer's `plane`). Each file is checked like `file`. |
+| `credit` | photo: yes; illustration: no | Source line in the caption, at most 80 characters. Leading and trailing spaces are dropped first, so a blank credit counts as missing. |
 
 - An illustration's caption is always the theme label (`image.label`, default "Ảnh minh hoạ"), followed by " · " and its `credit` when one is given; a script cannot switch the label off. A photo's caption is its `credit`.
 - A slide with `claim: true` and an `illustration` layer is an error: an AI picture is never evidence.
-- Photos keep the theme's fine grain like every drawn layer; slide `tone` applies to both kinds.
+- Photos keep the theme's fine grain like every drawn layer and slide `tone` applies to both kinds, but the warm sheen (theme `textures.sheen`) is left out where a photo covers the canvas (`fill` or `frame`): a photo is a record, not a painted surface. Illustrations and drawn layers keep the sheen. On a living slide the sheen plane is masked the same way at the photo's first-frame position, so the first frame still equals the still slide.
 - `image` layers mix with drawn layers in listed order (a `birds` or `lanterns` layer after an `image` is drawn over it).
-- The caption is drawn in the chrome, so it stays still on living slides.
+- The caption is drawn in the chrome, so it stays still on living slides. Its ink, a soft dark backing included (theme `image.caption_shadow*`), stays inside the safe zone (x 80–930, clear of the Shorts buttons) and inside the chrome's inner frame line, 12 px from each. On a `fill` picture it sits 12 px inside the bottom-right corner (moved left to the safe zone); under a `frame` it sits on the lacquer ground below the frame's outer line, right-aligned with it, and below wherever the plane's motion can carry that line. A caption too wide for the safe zone is shortened with "…".
+- Framed layout: the picture and its two lines fit inside the visual region and the chrome's inner frame line, less `image.frame_margin`, with room for the caption below. On a living slide the box also leaves room for its plane's largest camera move (A.4 travel plus hit shake for pans, `zoom_in`/`zoom_out` about the centre, `push_in` about `focus`), so the frame never crosses the chrome frame or leaves the visual region; the same picture is therefore a little smaller on a living slide than on a still one.
 - On a living slide the planes move by depth under the slide's `motion` (the same far/mid/near travel and zoom as A.4); a layer without `planes` moves as one plane.
 
 #### A.8.2 Theme block `image` (optional; defaults shown)
@@ -1040,7 +1041,8 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 | `label` | `"Ảnh minh hoạ"` | Caption of an illustration. |
 | `caption_size` | 22 | Caption font size, px (8–96). |
 | `caption_color`, `caption_alpha` | `gold_lt`, 0.85 | Palette key and opacity of the caption. |
-| `frame_margin` | 60 | Inset of a framed photo's box from the visual region, px. |
+| `caption_shadow`, `caption_shadow_alpha`, `caption_shadow_px` | `shadow`, 0.8, 3 | Palette key, opacity and spread (px, 0–12; 0 turns it off) of the soft dark backing behind the caption, for legibility on bright pictures. |
+| `frame_margin` | 16 | Clearance, px, between a framed image's outer line (wherever its plane moves) and the chrome's inner frame line, the visual region's edges and the caption. |
 | `frame_width`, `frame_gap` | 6, 8 | Outer frame line (the inner one is a third of it) and the gap between the two lines, px. |
 | `frame_color` | `gold` | Palette key of the frame lines. |
 | `feather_px` | 28 | Fade of a `fill` image at the top and bottom of the visual region, px. |
@@ -1049,7 +1051,7 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 
 | `motion` | Needs | Behaviour |
 |----------|-------|-----------|
-| `continue` | `living: true`; a moving previous slide | Keeps the previous slide's resolved motion (so a chain keeps one direction). The previous slide does not ease out and this one does not ease in at the join, so the camera does not stop between them. |
+| `continue` | `living: true`; a moving, living previous slide | Keeps the previous slide's resolved motion (so a chain keeps one direction). The previous slide does not ease out and this one does not ease in at the join, so the camera does not stop between them. |
 | `push_in` | `living: true` | Moves in toward the first image layer's `focus` (the centre if none), twice the `zoom_in` step, near planes faster than far ones. |
 
 Easing is `in` = `t*t*(2-t)`, `out` = `t*(1+t-t*t)`, `none` = `t` and `both` = (1−cos(πt))/2 (the old curve, used whenever nothing continues). The `in` curve ends at linear speed and the `out` curve starts at it, so two chained slides meet at the same camera speed; a slide that both continues and is continued is linear.
@@ -1072,13 +1074,14 @@ Both use the overlap of A.2.3; every slide is still encoded alone.
 | Case | Result |
 |------|--------|
 | 2.5 field under an older `schema_version` (`image` layer, `continue`, `push_in`, `zoomthrough`, `depthfade`, a new particle name or an array) | Error naming the version. |
-| Image file missing or unreadable | Error with the resolved path. |
+| Image file (`file` or a `planes` file) missing, unreadable or truncated | Error with the resolved path (`not a readable image: …`). A file that still fails at render time stops it with `cannot read image <path>: …`. |
 | `planes` size differs from `file` | Error with both sizes. |
-| `credit` missing on a photo, or over 80 characters | Error. |
+| `credit` missing or blank on a photo, or over 80 characters | Error. |
 | `fit: frame` with `planes`; both `plane` and `planes` | Error. |
 | `illustration` on a slide with `claim: true` | Error. |
 | `continue` or `push_in` without `living: true` | Error. |
 | `continue` on the first slide, or after a `none` slide | Error. |
+| `continue` after a slide without `living: true` (`continue needs a living previous slide`) | Error. |
 | `depthfade` into a still slide | Warning. |
 | Short side under 768 px | Warning. |
 
@@ -1090,8 +1093,8 @@ AC-40…AC-50 are taken by A.6 and A.7, so M13 starts at AC-51.
 |----|-----------|-------|
 | AC-51 | The `image` layer contract and its validation (A.8.1, A.8.6): kinds, fit defaults, `focus`, `planes` sizes, credit, claim rule, schema gate. | `tests/test_image_config.py` |
 | AC-52 | `fill` and `frame` draw correctly (crop on `focus`, feather at top and bottom, frame lines, three planes composite to the flat image); theme `image` defaults and overrides. | `tests/test_image_layer.py` |
-| AC-53 | The caption is drawn in the chrome: a photo's credit, the theme label on an illustration, none otherwise, still on living slides. | `tests/test_image_caption.py` |
-| AC-54 | Living slides move image planes by depth; a first frame matches the still; a single image is one `mid` plane. | `tests/test_living_image.py`, `tests/test_image_config.py` |
+| AC-53 | The caption is drawn in the chrome: a photo's credit, the theme label on an illustration, none otherwise, still on living slides; inside the safe zone and the chrome's inner frame (shortened when too long), under a frame, with a dark backing. | `tests/test_image_caption.py` |
+| AC-54 | Living slides move image planes by depth; a first frame matches the still; a single image is one `mid` plane; a framed photo stays inside the chrome's inner frame under every motion; the sheen skips photos. | `tests/test_living_image.py`, `tests/test_image_layer.py`, `tests/test_image_config.py` |
 | AC-55 | `continue` and `push_in`: resolved motions, chained easing meets at equal speed, validation rules, `push_in` holds the focus point. | `tests/test_motion_continue.py` |
 | AC-56 | `zoomthrough` and `depthfade` (xfade names, automatic centred whoosh, staggered planes, warning on still), and the four new particles with pairs and their colours. | `tests/test_transitions_m13.py`, `tests/test_particles_m13.py`, `tests/test_config_theme.py` |
 
