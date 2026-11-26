@@ -25,6 +25,7 @@ from history_shorts.audio import AudioPlan
 from history_shorts.config import Script, Theme, load_script, load_theme
 from history_shorts.errors import HistoryShortsError, Issue, Issues, ValidationFailed
 from history_shorts.ffmpeg import TextLayer
+from history_shorts.living.motion import resolve_motions
 from history_shorts.living.types import LivingClip
 from history_shorts.video import (
     DEFAULT_MUSIC_VOLUME,
@@ -313,6 +314,7 @@ def _encode_video(
     durations = _durations(script, theme, plan)
     if music is None and (warning := cues.music_cut_without_music(script)) is not None:
         print(f"WARN {warning.format()}")
+    resolved = resolve_motions(script.slides)
     opts = RenderOptions(
         out=out,
         music=music,
@@ -321,7 +323,8 @@ def _encode_video(
         keep_temp=args.keep_temp,
         jobs=default_jobs() if args.jobs is None else args.jobs,
         verbose=args.verbose,
-        motions=tuple(slide.motion for slide in script.slides),
+        motions=tuple(name for name, _ in resolved),
+        easings=tuple(easing for _, easing in resolved),
         voices=au.voice_inputs(plan, durations, theme.audio) if plan is not None else (),
         audio=theme.audio,
         transitions=tuple(slide.transition for slide in script.slides),

@@ -84,6 +84,7 @@ class LivingClip:
     shakes: tuple[float, ...]
     frame: Path | None = None  # the gold frame, overlaid before the tone
     tone: ToneMatrix | None = None  # applied once to the composite, as on the still
+    focus: tuple[float, float] | None = None  # canvas fractions ``push_in`` zooms toward
 
 
 FRAME_DIGITS: Final = 3  # sprite frame names are zero-padded to at least this many digits

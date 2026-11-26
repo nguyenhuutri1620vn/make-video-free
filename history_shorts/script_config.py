@@ -70,8 +70,9 @@ MIN_TOTAL_SECONDS = 15.0
 MAX_TOTAL_SECONDS = 90.0
 DEFAULT_FPS = 30
 
+V25_MOTIONS: tuple[str, ...] = ("push_in", "continue")  # camera motions new in 2.5 (M13)
 MOTION_NAMES: tuple[str, ...] = (
-    "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down",
+    "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", *V25_MOTIONS,
 )  # fmt: skip
 V20_MOTIONS: tuple[str, ...] = ("none", "zoom_in")
 
@@ -143,7 +144,10 @@ class Source:
     type: str | None = None
 
 
-Motion = Literal["none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
+Motion = Literal[
+    "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down",
+    "push_in", "continue",
+]  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,9 +415,14 @@ def _parse_music_cut(ctx: Ctx, obj: Mapping[str, Any]) -> MusicCut | None:
     )
 
 
-def _motion(ctx: Ctx, obj: Mapping[str, Any], narrated: bool) -> Motion:
-    """2.0 scripts keep the v2.0 motions and message; 2.1 adds the A.2 motions."""
+def _motion(ctx: Ctx, obj: Mapping[str, Any], level: int) -> Motion:
+    """2.0 scripts keep the v2.0 motions and message; 2.1 adds the A.2 motions, 2.5 the
+    ``push_in`` and ``continue`` camera moves."""
+    narrated = level >= NARRATED_LEVEL
     value = obj.get("motion")
+    if level < IMAGE_LEVEL and value in V25_MOTIONS:
+        ctx.at("motion").error(f'"{value}" requires schema_version "{IMAGE_SCHEMA_VERSION}"')
+        return "none"
     if not narrated and value in MOTION_NAMES and value not in V20_MOTIONS:
         ctx.at("motion").error(f'"{value}" requires schema_version "{NARRATED_SCHEMA_VERSION}"')
         return "none"
@@ -558,7 +567,6 @@ def _parse_slide(
         ctx.error("must be an object")
         return None
     obj = ctx.mapping(raw, _SLIDE_KEYS)
-    narrated = level >= NARRATED_LEVEL
     _check_version_keys(ctx, obj, level)
     claim = ctx.bool_(obj, "claim", default=False)
     source = _parse_source_indices(ctx, obj, sources)
@@ -578,7 +586,7 @@ def _parse_slide(
         subtitle=_text(ctx, obj, "subtitle", max_chars=MAX_SUBTITLE_CHARS),
         duration=duration,
         scene=scene,
-        motion=_motion(ctx, obj, narrated),
+        motion=_motion(ctx, obj, level),
         claim=claim,
         source=source,
         id=_slide_id(ctx, obj),
@@ -595,7 +603,21 @@ def _parse_slide(
     )
     if claim and any(image.kind == "illustration" for image in slide_images(slide)):
         ctx.at("claim").error("an AI illustration cannot carry a claim")
+    if slide.motion in V25_MOTIONS and not slide.living:
+        ctx.at("motion").error("continue and push_in need living: true")
     return slide
+
+
+def _check_continue(pairs: list[tuple[Ctx, Slide | None]]) -> None:
+    """``continue`` repeats the previous slide's camera move, so that slide must move."""
+    previous: Slide | None = None
+    for position, (child, slide) in enumerate(pairs):
+        if slide is not None and slide.motion == "continue":
+            if position == 0:
+                child.at("motion").error("continue needs a previous slide")
+            elif previous is not None and previous.motion == "none":
+                child.at("motion").error("continue needs a moving previous slide")
+        previous = slide
 
 
 def _check_slide_ids(pairs: list[tuple[Ctx, Slide | None]]) -> None:
@@ -627,6 +649,7 @@ def _parse_slides(
         slides_ctx.error(f"must contain {MIN_SLIDES}–{MAX_SLIDES} slides")
     parsed = [(child, _parse_slide(child, raw, sources, level, base)) for child, raw in pairs]
     _check_slide_ids(parsed)
+    _check_continue(parsed)
     if parsed and parsed[0][1] is not None and parsed[0][1].transition != "cut":
         parsed[0][0].at("transition").warning("the first slide has no previous slide (ignored)")
     return tuple(

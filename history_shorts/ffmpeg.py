@@ -21,7 +21,7 @@ from typing import Any
 from .config import AudioSpec, LivingSpec
 from .errors import FfmpegFailed, FfmpegMissing, FfmpegTooOld
 from .layout import CANVAS_H, CANVAS_W
-from .living.motion import group_graph, plane_groups, still_loop
+from .living.motion import Easing, group_graph, plane_groups, still_loop
 from .living.types import SHEEN_PNG_GAIN, LivingClip, frame_pattern
 
 logger = logging.getLogger(__name__)
@@ -134,6 +134,7 @@ PAN_ZOOM = 1.10  # constant zoom of the ``pan_*`` motions: the view travels the 
 MOTIONS: tuple[str, ...] = (
     "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down",
 )  # fmt: skip
+LIVING_MOTIONS: tuple[str, ...] = (*MOTIONS, "push_in")  # ``continue`` is resolved before this
 # zoompan (x, y) per pan motion; ``P`` is the progress 0 -> 1 over the clip
 _PAN_XY: dict[str, tuple[str, str]] = {
     "pan_left": ("(iw-iw/zoom)*(1-P)", "ih/2-(ih/zoom/2)"),
@@ -314,6 +315,7 @@ def _living_graph(
     motion: str,
     spec: LivingSpec,
     text: TextLayer | None,
+    easing: Easing = "both",
 ) -> str:
     """Scene planes moved and stacked, then waves, additive sheen, frame, the tone (once, as on
     the still), chrome and text (fixed)."""
@@ -326,7 +328,18 @@ def _living_graph(
         if i >= len(clip.planes) or clip.planes[i].kind != "sprite"
     ]
     parts += [
-        group_graph(group, clip.planes, motion, duration, fps, spec, clip.shakes, f"p{n}")
+        group_graph(
+            group,
+            clip.planes,
+            motion,
+            duration,
+            fps,
+            spec,
+            clip.shakes,
+            f"p{n}",
+            easing,
+            clip.focus,
+        )
         for n, group in enumerate(groups)
     ]
     current = "p0"
@@ -378,13 +391,14 @@ def living_clip_cmd(
     spec: LivingSpec,
     threads: int | None = None,
     text: TextLayer | None = None,
+    easing: Easing = "both",
 ) -> list[str]:
     """A living slide (M9) as one silent H.264 clip: moving planes under fixed chrome."""
-    if motion not in MOTIONS:
+    if motion not in LIVING_MOTIONS:
         raise ValueError(f"unknown motion {motion!r}")
     fades = _fade_filter(duration, fade_in, fade_out)
     cap = [] if threads is None else ["-threads", str(threads)]
-    graph = _living_graph(clip, duration, fps, fades, motion, spec, text)
+    graph = _living_graph(clip, duration, fps, fades, motion, spec, text, easing)
     return [
         str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
         *_living_inputs(clip, fps, duration),

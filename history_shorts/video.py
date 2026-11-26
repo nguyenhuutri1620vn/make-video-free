@@ -16,13 +16,14 @@ import time
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 import numpy as np
 
 from history_shorts import ffmpeg
 from history_shorts.config import AudioSpec, Theme
 from history_shorts.ffmpeg import FfmpegInfo
+from history_shorts.living.motion import Easing
 from history_shorts.living.types import LivingClip
 from history_shorts.output import layer_paths
 from history_shorts.sfx import SynthJob, synth, write_wav
@@ -52,6 +53,7 @@ class RenderOptions:
     jobs: int = 1
     verbose: bool = False
     motions: tuple[str, ...] = ()  # per slide; missing entries mean "none" (FR-84)
+    easings: tuple[str, ...] = ()  # per slide living easing (M13); missing means "both"
     voices: tuple[ffmpeg.VoiceInput, ...] = ()  # narration clips (v2.1); none means no voice
     audio: AudioSpec = AudioSpec()  # voice mix and loudness settings, used with ``voices``
     transitions: tuple[str, ...] = ()  # per slide, how it enters; missing means "cut" (A.2)
@@ -141,6 +143,7 @@ def _clip_cmds(
     transitions = _per_slide(opts.transitions, count, "cut")
     extra = [*overlaps(durations, transitions, fade.duration, theme.video.fps), 0.0]
     motions = _per_slide(opts.motions, count, "none")
+    easings = _per_slide(opts.easings, count, "both")
     threads = max(1, (os.cpu_count() or 2) // opts.jobs) if opts.jobs > 1 else None
     cmds: list[list[str]] = []
     for k in range(count):
@@ -163,6 +166,7 @@ def _clip_cmds(
                     theme.living,
                     threads=threads,
                     text=text,
+                    easing=cast("Easing", easings[k]),
                 )
             )
             continue

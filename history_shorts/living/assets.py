@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Final, Literal
 
@@ -18,6 +19,8 @@ from PIL import Image
 from history_shorts import cues
 from history_shorts.compose import EggshellCache, SlideContext
 from history_shorts.config import LivingSpec, Script, Theme
+from history_shorts.image_config import slide_images
+from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
 from history_shorts.living.depth import scene_layers
 from history_shorts.living.planes import LivingStack, build_stack
 from history_shorts.living.types import (
@@ -33,7 +36,7 @@ from history_shorts.living.types import (
 from history_shorts.primitives import FloatImage
 from history_shorts.render import scene_expander
 from history_shorts.scene_config import Depth
-from history_shorts.script_config import ANIMATED_LEVEL, SCHEMA_LEVELS
+from history_shorts.script_config import ANIMATED_LEVEL, SCHEMA_LEVELS, Slide
 from history_shorts.textures import tone_matrix
 
 PNG_LEVEL: Final = 1  # fast: these files are read once by FFmpeg and then deleted
@@ -124,6 +127,17 @@ def write_living(
     )
 
 
+def _focus(slide: Slide) -> tuple[float, float] | None:
+    """Where ``push_in`` zooms: the first image's focus, in canvas fractions of the visual
+    region the picture fills (None without an image: the canvas centre)."""
+    images = slide_images(slide)
+    if not images:
+        return None
+    u, v = images[0].focus
+    box = REGIONS["visual"]
+    return (box.x0 + u * box.width) / CANVAS_W, (box.y0 + v * box.height) / CANVAS_H
+
+
 def render_living(
     script: Script, theme: Theme, durations: Sequence[float], root: Path
 ) -> tuple[LivingClip | None, ...]:
@@ -144,5 +158,6 @@ def render_living(
         duration = durations[index] + theme.transition.duration
         stack = build_stack(ctx, layers, depths, redraw=redraw, clip_seconds=duration)
         target = root / f"{index + 1:02d}"
-        clips.append(write_living(stack, target, theme.living, duration, cues.shake_times(slide)))
+        clip = write_living(stack, target, theme.living, duration, cues.shake_times(slide))
+        clips.append(replace(clip, focus=_focus(slide)))
     return tuple(clips)
