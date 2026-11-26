@@ -216,3 +216,29 @@ def test_framed_photo_stays_inside_chrome_frame(tmp_path: Path, theme: Theme) ->
         x0, y0, x1, y1 = _green_box(_frame(out, t))
         assert x0 - lines > inner and x1 + lines < 1080 - inner, (t, x0, x1)
         assert y0 - lines >= VISUAL.y0 and y1 + lines <= VISUAL.y1, (t, y0, y1)
+
+
+@pytest.mark.ffmpeg
+@requires_ffmpeg
+def test_moving_photo_leaves_no_dark_ghost(tmp_path: Path, theme: Theme) -> None:
+    """The ground a moving photo uncovers keeps its sheen (no darker trail of its box)."""
+    from history_shorts.image_config import slide_images
+    from history_shorts.scene.image import frame_layout
+
+    slides = [{"motion": "pan_left"}, {"motion": "continue"}]
+    script_path = _photo_script(tmp_path, slides)
+    out = tmp_path / "ghost.mp4"
+    assert main(["render", "--script", str(script_path), "--out", str(out)]) == 0
+    script, _ = load_script(script_path)
+    box = frame_layout(slide_images(script.slides[1])[0], theme).box
+    spec = theme.image
+    lines = spec.frame_width / 3 + spec.frame_gap + spec.frame_width
+    frame = _frame(out, 2 + 1.65)  # late in the continued pan: the photo has moved right
+    x0 = _green_box(frame)[0]
+    rows = slice(int(box.y0) + 40, int(box.y1) - 40)
+    uncovered = slice(int(box.x0) + 2, int(x0 - lines) - 4)  # inside the first-frame box
+    assert uncovered.stop - uncovered.start >= 8, (box.x0, x0)
+    beside = slice(int(box.x0) - 50, int(box.x0) - 20)  # ground left of it, never photo
+    trail = frame[rows, uncovered].astype(np.float64).mean(axis=(0, 1))
+    ground = frame[rows, beside].astype(np.float64).mean(axis=(0, 1))
+    assert float(np.abs(trail - ground).max()) <= 3, (trail, ground)

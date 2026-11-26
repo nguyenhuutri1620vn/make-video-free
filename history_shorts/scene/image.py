@@ -228,18 +228,51 @@ def draw_image(img: FloatImage, layer: ImagePlaneLayer, ctx: DrawContext, index:
     return out
 
 
-def photo_cover(slide: Slide, theme: Theme) -> FloatMask | None:
+def _erode(a: FloatMask, before: int, after: int, axis: int) -> FloatMask:
+    """``out[i] = min(a[i - before : i + after + 1])`` along ``axis``, 0 beyond the ends."""
+    if before <= 0 and after <= 0:
+        return a
+    pad = [(0, 0), (0, 0)]
+    pad[axis] = (max(before, 0), max(after, 0))
+    padded = np.pad(a, pad)
+    n = a.shape[axis]
+    out = a.copy()
+    for k in range(max(before, 0) + max(after, 0) + 1):
+        np.minimum(out, np.take(padded, range(k, k + n), axis=axis), out=out)
+    return out
+
+
+def _held(layer: ImagePlaneLayer, theme: Theme, box: Box, alpha: FloatMask) -> FloatMask:
+    """``alpha`` where the plane covers it in every frame: eroded by how far its plane's
+    camera can carry each edge (``_Camera.reach``; unchanged on a still slide)."""
+    cam = _camera(layer, theme)
+    fx, fy = visual_point(*layer.focus)
+    rx0, rx1 = cam.reach(box.x0, box.x1, CANVAS_W / 2, fx)
+    ry0, ry1 = cam.reach(box.y0, box.y1, CANVAS_H / 2, fy)
+    left, right = math.ceil(box.x0 - rx0), math.ceil(rx1 - box.x1)
+    top, bottom = math.ceil(box.y0 - ry0), math.ceil(ry1 - box.y1)
+    # moved right by s <= ``right`` (left by <= ``left``), the plane covers i where it
+    # covered i - s: a pixel is held if covered over [i - right, i + left]
+    held = _erode(alpha, right, left, axis=1)
+    return _erode(held, bottom, top, axis=0)
+
+
+def photo_cover(slide: Slide, theme: Theme, moving: bool = False) -> FloatMask | None:
     """Coverage (0-1) of the slide's photos on the canvas, where the sheen is left out
     (a photo is a record: it gets the grain and the tone, not the painted glow); ``None``
-    when the slide has no photo."""
+    when the slide has no photo. With ``moving`` (a living slide's fixed sheen plane) only
+    what the photo covers in every frame, so the ground it uncovers keeps its sheen."""
     photos = [layer for layer in slide_images(slide) if layer.kind == "photo"]
     if not photos:
         return None
     cover = np.zeros((CANVAS_H, CANVAS_W), dtype=np.float32)
     for layer in photos:
         rgba, box = plane_rgba(layer, theme)
+        alpha = rgba[..., 3]
+        if moving:
+            alpha = _held(layer, theme, box, alpha)
         x0, y0, x1, y1 = _int_box(box)
-        np.maximum(cover[y0:y1, x0:x1], rgba[..., 3], out=cover[y0:y1, x0:x1])
+        np.maximum(cover[y0:y1, x0:x1], alpha, out=cover[y0:y1, x0:x1])
     return cover
 
 

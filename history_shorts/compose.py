@@ -245,15 +245,16 @@ def _step_scene(ctx: SlideContext, state: SlideState) -> None:
     state.set_array(result)
 
 
-def photo_cover(ctx: SlideContext) -> FloatMask | None:
+def photo_cover(ctx: SlideContext, moving: bool = False) -> FloatMask | None:
     """Where the slide's photos cover the canvas (M13), which the sheen skips; ``None``
-    without a photo (every slide before schema 2.5)."""
+    without a photo (every slide before schema 2.5). ``moving``: a living slide's fixed
+    sheen plane, which skips only what the moving photo covers in every frame."""
     slide = ctx.script.slides[ctx.slide_index]
     if not any(image.kind == "photo" for image in slide_images(slide)):
         return None
     from history_shorts.scene.image import photo_cover as cover  # scene imports compose
 
-    return cover(slide, ctx.theme)
+    return cover(slide, ctx.theme, moving)
 
 
 def _step_finish(ctx: SlideContext, state: SlideState) -> None:

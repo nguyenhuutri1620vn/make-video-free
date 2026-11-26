@@ -406,7 +406,8 @@ def _top_planes(ctx: SlideContext, fin: _Finish) -> TopPlanes:
     waves = fin.plane(
         _canvas_rgba(lambda cv: chrome.draw_waves(cv, theme.palette, theme.chrome.waves))
     )
-    glow = unlit(sheen_field(CANVAS_H, CANVAS_W, theme.palette, ctx.style.sheen), photo_cover(ctx))
+    glow = sheen_field(CANVAS_H, CANVAS_W, theme.palette, ctx.style.sheen)
+    glow = unlit(glow, photo_cover(ctx, moving=True))  # eroded: the photo moves under it
     sheen = np.asarray(glow * fin.grain, dtype=np.float32)
     text_in = slide.text_in != "none"
     text = None
