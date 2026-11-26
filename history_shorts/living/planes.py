@@ -17,6 +17,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
@@ -32,6 +33,7 @@ from history_shorts.compose import (
     SlideContext,
     photo_cover,
     rng_for,
+    script_folder,
 )
 from history_shorts.config import LivingSpec, Theme, ToneSpec
 from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
@@ -42,6 +44,7 @@ from history_shorts.living.types import AnyPlane, DriftPlane, FloatRGBA, ScenePl
 from history_shorts.primitives import FloatImage, FloatMask
 from history_shorts.scene import LAYER_DRAWERS, PHASE_DRAWERS, phase_loop_seconds, redraws
 from history_shorts.scene_config import (
+    ArtworkLayer,
     BirdsLayer,
     BoatLayer,
     CharactersLayer,
@@ -121,7 +124,14 @@ def _pillow_matte(base: FloatRGBA, draw: Callable[[Image.Image], None]) -> Float
 
 
 def _draw_ctx(ctx: SlideContext) -> DrawContext:
-    return DrawContext(ctx.theme, ctx.theme.palette, ctx.style.seed, ctx.slide_index, ctx.cache)
+    return DrawContext(
+        ctx.theme,
+        ctx.theme.palette,
+        ctx.style.seed,
+        ctx.slide_index,
+        ctx.cache,
+        script_folder(ctx.script),
+    )
 
 
 def draw_indexed(
@@ -146,8 +156,21 @@ class _Finish:
         return _rgba(np.asarray(rgba[..., :3] * self.grain, dtype=np.float32), rgba[..., 3])
 
 
-def _is_moving(layer: Layer, animated: bool, redraw: bool, theme: Theme | None = None) -> bool:
-    return animated and (type(layer) in ANIMATED or (redraw and redraws(layer, theme)))
+def _redraws(layer: Layer, theme: Theme | None, script_dir: Path | None) -> bool:
+    """``redraws`` with the script's own artwork folder (M14) for artwork layers."""
+    if script_dir is not None and theme is not None and isinstance(layer, ArtworkLayer):
+        return redraws(layer, theme, script_dir)
+    return redraws(layer, theme)
+
+
+def _is_moving(
+    layer: Layer,
+    animated: bool,
+    redraw: bool,
+    theme: Theme | None = None,
+    script_dir: Path | None = None,
+) -> bool:
+    return animated and (type(layer) in ANIMATED or (redraw and _redraws(layer, theme, script_dir)))
 
 
 def _groups(
@@ -156,11 +179,12 @@ def _groups(
     animated: bool,
     redraw: bool = False,
     theme: Theme | None = None,
+    script_dir: Path | None = None,
 ) -> list[tuple[Depth, list[int], bool]]:
     """Runs of still layers of one depth; an animated layer is a run of its own."""
     groups: list[tuple[Depth, list[int], bool]] = []
     for k, depth in enumerate(depths):
-        moving = _is_moving(layers[k], animated, redraw, theme)
+        moving = _is_moving(layers[k], animated, redraw, theme, script_dir)
         if groups and groups[-1][0] == depth and not moving and not groups[-1][2]:
             groups[-1][1].append(k)
         else:
@@ -271,7 +295,7 @@ class _Animator:
         people = isinstance(layer, CharactersLayer) or isinstance(layer, BoatLayer) and layer.crew
         if self.redraw and people:
             return [self._people(k, layer, depth)]
-        if self.redraw and redraws(layer, self.ctx.theme):
+        if self.redraw and _redraws(layer, self.ctx.theme, self.dctx.script_dir):
             return [self._redrawn(k, layer, depth, sign)]
         drift = DRIFT_KINDS.get(type(layer))
         if drift is not None:
@@ -334,7 +358,7 @@ def _scene_planes(
     clip_seconds: float | None = None,
 ) -> list[AnyPlane]:
     dctx = _draw_ctx(ctx)
-    groups = _groups(layers, depths, animated, redraw, ctx.theme)
+    groups = _groups(layers, depths, animated, redraw, ctx.theme, dctx.script_dir)
     top, mid, bottom = ctx.style.ground
     rng = rng_for(ctx.style.seed, ctx.slide_index, GROUND_LAYER)
     ground = lacquer_ground(

@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 from history_shorts import cues
-from history_shorts.compose import EggshellCache, SlideContext
+from history_shorts.compose import EggshellCache, SlideContext, script_folder
 from history_shorts.config import LivingSpec, Script, Theme
 from history_shorts.image_config import slide_images
 from history_shorts.layout import CANVAS_H, CANVAS_W, visual_point
@@ -152,7 +152,7 @@ def render_living(
             continue
         style, draw = scene_expander(slide, theme)
         ctx = SlideContext(script, theme, index, style, draw, False, cache)
-        layers, depths = scene_layers(slide, theme)
+        layers, depths = scene_layers(slide, theme, script_folder(script))
         redraw = SCHEMA_LEVELS.get(script.schema_version, 0) >= ANIMATED_LEVEL  # 2.3 and later
         duration = durations[index] + theme.transition.duration
         stack = build_stack(ctx, layers, depths, redraw=redraw, clip_seconds=duration)

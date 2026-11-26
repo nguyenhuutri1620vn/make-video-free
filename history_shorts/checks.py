@@ -17,7 +17,7 @@ from typing import Final
 
 import numpy as np
 
-from history_shorts.artwork.load import library_for
+from history_shorts.artwork.load import artwork_library
 from history_shorts.characters.actions import ACTIONS
 from history_shorts.characters.figure import (
     FigureBoxes,
@@ -533,6 +533,7 @@ def _slide_motions(
 
 def _check_actions(script: Script, theme: Theme, issues: Issues) -> None:
     name = script.path.name
+    folder = script.path.resolve().parent
     for index, slide in enumerate(script.slides):
         base = f"slides[{index}]"
         placed, ids = _slide_ids(script, index, theme)
@@ -546,7 +547,7 @@ def _check_actions(script: Script, theme: Theme, issues: Issues) -> None:
         if isinstance(slide.scene, LayerScene):
             _check_carriers(name, f"{base}.scene", slide.scene, issues)
             if slide.living:
-                _check_carrier_planes(name, f"{base}.scene", slide, theme, issues)
+                _check_carrier_planes(name, f"{base}.scene", slide, theme, issues, folder)
         if not slide.actions:
             continue
         if not slide.living:
@@ -614,10 +615,12 @@ def _check_carriers(name: str, base: str, scene: LayerScene, issues: Issues) -> 
                 )
 
 
-def _check_carrier_planes(name: str, base: str, slide: Slide, theme: Theme, issues: Issues) -> None:
+def _check_carrier_planes(
+    name: str, base: str, slide: Slide, theme: Theme, issues: Issues, folder: Path | None = None
+) -> None:
     """Riders must end on their boat's plane; a nearer layer between them pushes them off."""
     assert isinstance(slide.scene, LayerScene)
-    layers, depths = scene_layers(slide, theme)
+    layers, depths = scene_layers(slide, theme, folder)
     for k, layer in enumerate(layers):
         if not isinstance(layer, CharactersLayer):
             continue
@@ -681,21 +684,27 @@ def action_timing_problems(script: Script, durations: Sequence[float]) -> list[I
 # --------------------------------------------------------------------------------------
 
 
-def unknown_artwork_message(name: str, known: Sequence[str], directory: Path) -> str:
-    """``unknown artwork 'x'`` plus up to three close names, or where the library is."""
+def unknown_artwork_message(
+    name: str, known: Sequence[str], directory: Path | Sequence[Path]
+) -> str:
+    """``unknown artwork 'x'`` plus up to three close names, or where the library is
+    (``directory`` may list several folders: a script's own, then the theme's)."""
     close = difflib.get_close_matches(name, known, n=3)
     if close:
         return f"unknown artwork '{name}'; did you mean: {', '.join(close)}"
     if not known:
-        return f"unknown artwork '{name}'; no artwork in {directory}"
+        where = [directory] if isinstance(directory, Path) else list(directory)
+        return f"unknown artwork '{name}'; no artwork in {' or '.join(map(str, where))}"
     return f"unknown artwork '{name}'"
 
 
 def _check_artwork(script: Script, theme: Theme, issues: Issues) -> None:
-    """Every artwork a script names exists in the theme library and loads cleanly; each
-    file's own problems are reported once, at the file."""
-    library = library_for(theme)
+    """Every artwork a script names exists in its own ``artwork/`` folder or the theme library
+    and loads cleanly; each file's own problems are reported once, at the file. A name in the
+    script folder that the theme library also has is an error (M14)."""
+    library = artwork_library(theme, script.path.resolve().parent)
     known = library.names()
+    shadowed = set(library.shadowed())
     checked: set[str] = set()
     for index, slide in enumerate(script.slides):
         if not isinstance(slide.scene, LayerScene):
@@ -705,7 +714,11 @@ def _check_artwork(script: Script, theme: Theme, issues: Issues) -> None:
                 continue
             where = f"slides[{index}].scene.layers[{k}].name"
             if layer.name not in known:
-                message = unknown_artwork_message(layer.name, known, library.directory)
+                message = unknown_artwork_message(layer.name, known, library.directories)
+                issues.error(script.path.name, where, message)
+                continue
+            if layer.name in shadowed:
+                message = f'artwork "{layer.name}" in the script folder shadows the theme artwork'
                 issues.error(script.path.name, where, message)
                 continue
             if layer.name in checked:

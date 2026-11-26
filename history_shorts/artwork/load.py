@@ -338,7 +338,11 @@ class ArtworkLibrary:
     def names(self) -> list[str]:
         if not self.directory.is_dir():
             return []
-        return sorted(p.stem for p in self.directory.glob("*.json") if NAME_RE.fullmatch(p.stem))
+        return sorted(
+            p.stem
+            for p in self.directory.glob("*.json")
+            if NAME_RE.fullmatch(p.stem) and p.is_file()
+        )
 
     def path(self, name: str) -> Path:
         return self.directory / f"{name}.json"
@@ -361,7 +365,56 @@ _LIBRARIES: dict[Path, ArtworkLibrary] = {}
 
 def library_for(theme: Theme) -> ArtworkLibrary:
     """The artwork library next to the theme file (one instance per directory)."""
-    directory = (theme.path.parent / "artwork").resolve()
+    return _library((theme.path.parent / "artwork").resolve())
+
+
+def _library(directory: Path) -> ArtworkLibrary:
     if directory not in _LIBRARIES:
         _LIBRARIES[directory] = ArtworkLibrary(directory)
     return _LIBRARIES[directory]
+
+
+class ArtworkLookup:
+    """A script's artwork: its own ``artwork/`` folder first, then the theme library (M14)."""
+
+    def __init__(self, libraries: tuple[ArtworkLibrary, ...]) -> None:
+        self._libraries = libraries
+
+    @property
+    def directories(self) -> tuple[Path, ...]:
+        return tuple(lib.directory for lib in self._libraries)
+
+    def names(self) -> list[str]:
+        return sorted({name for lib in self._libraries for name in lib.names()})
+
+    def _owner(self, name: str) -> ArtworkLibrary:
+        for lib in self._libraries:
+            if lib.path(name).is_file():
+                return lib
+        return self._libraries[-1]
+
+    def path(self, name: str) -> Path:
+        """The file that wins for ``name`` (the theme's path when no folder has it)."""
+        return self._owner(name).path(name)
+
+    def get(self, name: str, palette: Palette) -> Artwork:
+        """The parsed winning file; raises ``ValidationFailed`` or ``FileNotFoundError``."""
+        return self._owner(name).get(name, palette)
+
+    def shadowed(self) -> list[str]:
+        """Names in the script folder that the theme library also has."""
+        if len(self._libraries) < 2:
+            return []
+        theme = set(self._libraries[-1].names())
+        return sorted(n for n in self._libraries[0].names() if n in theme)
+
+
+def artwork_library(theme: Theme, script_dir: Path | None) -> ArtworkLookup:
+    """Artwork for a script in ``script_dir``: ``script_dir/artwork`` before the theme's."""
+    base = library_for(theme)
+    if script_dir is None:
+        return ArtworkLookup((base,))
+    local = (script_dir / "artwork").resolve()
+    if not local.is_dir() or local == base.directory:
+        return ArtworkLookup((base,))
+    return ArtworkLookup((_library(local), base))

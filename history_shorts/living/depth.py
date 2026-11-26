@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
@@ -131,28 +132,36 @@ def carrier_depth(layer: Layer, earlier: Sequence[Depth]) -> Depth | None:
     return earlier[carrier] if carrier is not None and carrier < len(earlier) else None
 
 
-def scene_layers(slide: Slide, theme: Theme) -> tuple[tuple[Layer, ...], tuple[Depth, ...]]:
-    """A slide's scene layers (templates expanded) and their effective planes."""
+def scene_layers(
+    slide: Slide, theme: Theme, script_dir: Path | None = None
+) -> tuple[tuple[Layer, ...], tuple[Depth, ...]]:
+    """A slide's scene layers (templates expanded) and their effective planes; artwork
+    resolves in ``script_dir/artwork`` before the theme library (M14)."""
     if slide.scene is None:
         return (), ()
     layers = expand(slide.scene, theme).layers
     overrides = slide.scene.depths if isinstance(slide.scene, LayerScene) else ()
-    return layers, effective_depths(layers, artwork_planes(layers, overrides, theme))[0]
+    planes = artwork_planes(layers, overrides, theme, script_dir)
+    return layers, effective_depths(layers, planes)[0]
 
 
 def artwork_planes(
-    layers: Sequence[Layer], overrides: Sequence[Depth | None], theme: Theme
+    layers: Sequence[Layer],
+    overrides: Sequence[Depth | None],
+    theme: Theme,
+    script_dir: Path | None = None,
 ) -> list[Depth | None]:
     """``overrides`` with each artwork layer's file plane where the script gives none."""
-    from history_shorts.artwork.load import library_for  # artwork imports scene config
+    from history_shorts.artwork.load import artwork_library  # artwork imports scene config
 
+    library = artwork_library(theme, script_dir)
     out: list[Depth | None] = [
         overrides[k] if k < len(overrides) else None for k in range(len(layers))
     ]
     for k, layer in enumerate(layers):
         if isinstance(layer, ArtworkLayer) and out[k] is None:
             try:
-                out[k] = library_for(theme).get(layer.name, theme.palette).plane
+                out[k] = library.get(layer.name, theme.palette).plane
             except (OSError, ValidationFailed):
                 pass  # reported by validation
     return out

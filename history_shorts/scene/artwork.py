@@ -14,7 +14,7 @@ from functools import partial
 
 import numpy as np
 
-from history_shorts.artwork.load import library_for
+from history_shorts.artwork.load import artwork_library
 from history_shorts.artwork.model import Artwork, Gradient, Part, Solid, Stroke, Texture
 from history_shorts.artwork.motion import motion_phases, move_part
 from history_shorts.artwork.path import path_bounds, trace
@@ -167,15 +167,23 @@ def draw_parts(
 
 
 def draw_artwork(img: FloatImage, layer: ArtworkLayer, ctx: DrawContext, index: int) -> FloatImage:
-    art = library_for(ctx.theme).get(layer.name, ctx.palette)
+    art = artwork_library(ctx.theme, ctx.script_dir).get(layer.name, ctx.palette)
     return draw_parts(img, art, layer, ctx, index, art.parts)
 
 
 def draw_artwork_at(
-    img: FloatImage, layer: ArtworkLayer, ctx: DrawContext, index: int, phase: float
+    img: FloatImage,
+    layer: ArtworkLayer,
+    ctx: DrawContext,
+    index: int,
+    phase: float,
+    *,
+    art: Artwork | None = None,
 ) -> FloatImage:
-    """The artwork at loop ``phase``: parts with ``motion`` moved, the rest as drawn still."""
-    art = library_for(ctx.theme).get(layer.name, ctx.palette)
+    """The artwork at loop ``phase``: parts with ``motion`` moved, the rest as drawn still.
+    ``art`` skips the library lookup (``artwork preview --dir``)."""
+    if art is None:
+        art = artwork_library(ctx.theme, ctx.script_dir).get(layer.name, ctx.palette)
     phis = motion_phases(ctx, index, len(art.parts))
     knob = ctx.theme.living.artwork_motion
     moved = [move_part(part, phase, phis[k], knob) for k, part in enumerate(art.parts)]

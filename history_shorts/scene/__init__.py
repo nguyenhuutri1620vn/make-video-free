@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from types import MappingProxyType
 
-from history_shorts.artwork.load import library_for
+from history_shorts.artwork.load import artwork_library
 from history_shorts.compose import GROUND_LAYER, DrawContext
 from history_shorts.config import ArtworkLayer, BoatLayer, CharactersLayer, Layer, LivingSpec, Theme
 from history_shorts.errors import ValidationFailed
@@ -114,16 +115,17 @@ PHASE_DRAWERS: Mapping[type, PhaseDrawer] = MappingProxyType(
 IDLE_LOOP_LAYERS: frozenset[type] = frozenset({CharactersLayer, BoatLayer})
 
 
-def redraws(layer: Layer, theme: Theme | None = None) -> bool:
+def redraws(layer: Layer, theme: Theme | None = None, script_dir: Path | None = None) -> bool:
     """Whether a 2.3 living slide redraws ``layer`` per frame (a crewless boat only bobs; an
-    artwork only when its file declares motion, which needs the ``theme``'s library)."""
+    artwork only when its file declares motion, which needs the ``theme``'s library and the
+    script's own ``artwork/`` folder in ``script_dir``)."""
     if isinstance(layer, BoatLayer):
         return bool(layer.crew)
     if isinstance(layer, ArtworkLayer):
         if theme is None:
             return False
         try:
-            return library_for(theme).get(layer.name, theme.palette).moves
+            return artwork_library(theme, script_dir).get(layer.name, theme.palette).moves
         except (OSError, ValidationFailed):
             return False
     return type(layer) in PHASE_DRAWERS

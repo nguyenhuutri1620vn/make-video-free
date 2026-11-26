@@ -7,6 +7,7 @@ import zlib
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Final
 
 import numpy as np
@@ -149,6 +150,7 @@ class DrawContext:
     seed: int
     slide_index: int
     cache: EggshellCache | None = None
+    script_dir: Path | None = None  # M14: the script's folder, for its own artwork/
 
     def rng(self, layer_index: int) -> Generator:
         return rng_for(self.seed, self.slide_index, layer_index)
@@ -178,6 +180,11 @@ class SlideContext:
     draw_scene: SceneDrawer | None
     debug_safe_zone: bool
     cache: EggshellCache | None = None
+
+
+def script_folder(script: Script) -> Path:
+    """The folder a script's own ``artwork/`` sits in (M14), independent of the cwd."""
+    return script.path.resolve().parent
 
 
 def default_style(theme: Theme) -> SceneStyle:
@@ -235,7 +242,14 @@ def _step_ground(ctx: SlideContext, state: SlideState) -> None:
 def _step_scene(ctx: SlideContext, state: SlideState) -> None:
     if ctx.draw_scene is None:
         return
-    draw_ctx = DrawContext(ctx.theme, ctx.theme.palette, ctx.style.seed, ctx.slide_index, ctx.cache)
+    draw_ctx = DrawContext(
+        ctx.theme,
+        ctx.theme.palette,
+        ctx.style.seed,
+        ctx.slide_index,
+        ctx.cache,
+        script_folder(ctx.script),
+    )
     result = ctx.draw_scene(state.array(), draw_ctx)
     expected = (CANVAS_H, CANVAS_W, 3)
     if result.dtype != np.float32:
