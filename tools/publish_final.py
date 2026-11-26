@@ -8,7 +8,8 @@ checkpoints. When the owner approves a video, publish it:
 
 This copies the video, its ``.report.json`` and the ``script.json`` into
 ``<main checkout>/final/<name>/`` (``<name>`` defaults to the script's folder name, e.g.
-``co_loa``) and writes ``final.json``. Publishing the same name again replaces the previous
+``co_loa``) and writes ``final.json``. An ``artwork/`` folder next to the script (the
+script's own artwork, M14) is copied too. Publishing the same name again replaces the previous
 final: there is only ever one final per video. Run it from any worktree: the destination is
 always the main checkout's ``final/``. Clip Publisher shows only what is in ``final/``.
 
@@ -27,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+ARTWORK_NAME_RE = re.compile(r"^[a-z0-9_]{1,40}$")  # history_shorts.artwork.load.NAME_RE
 WORKTREE_MARKER = (".claude", "worktrees")
 
 
@@ -48,8 +50,23 @@ def _report_for(video: Path) -> Path:
     return video.with_name(video.stem + ".report.json")
 
 
+def _copy_artwork(source: Path, target: Path) -> None:
+    """The script's own artwork files (M14): ``*.json`` with a valid artwork name only."""
+    if not source.is_dir():
+        return
+    files = sorted(
+        p for p in source.glob("*.json") if p.is_file() and ARTWORK_NAME_RE.match(p.stem)
+    )
+    if not files:
+        return
+    target.mkdir()
+    for path in files:
+        shutil.copy2(path, target / path.name)
+
+
 def publish(video: Path, script: Path, name: str | None, final_dir: Path) -> Path:
-    """Copy video + report + script into ``final_dir/<name>/``, replacing any previous final."""
+    """Copy video + report + script (and the script's ``artwork/`` folder, M14) into
+    ``final_dir/<name>/``, replacing any previous final."""
     name = name or script.parent.name
     if not NAME_RE.match(name):
         raise PublishError(
@@ -71,6 +88,7 @@ def publish(video: Path, script: Path, name: str | None, final_dir: Path) -> Pat
         shutil.copy2(video, staging / f"{name}.mp4")
         shutil.copy2(report, staging / f"{name}.report.json")
         shutil.copy2(script, staging / "script.json")
+        _copy_artwork(script.parent / "artwork", staging / "artwork")
         manifest = {
             "name": name,
             "title": title,

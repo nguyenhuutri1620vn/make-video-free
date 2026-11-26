@@ -972,7 +972,7 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 
 #### A.6.3 Commands
 
-`validate` checks every artwork a script names (unknown names suggest close ones; file problems are reported at `artwork/<name>.json › <path>`). `artwork check [--name N]` validates the library; `artwork preview --name N --out PNG [--phases 4]` writes phases side by side; `gallery` also writes `<out>_artwork.png`.
+`validate` checks every artwork a script names (unknown names suggest close ones; file problems are reported at `artwork/<name>.json › <path>`). `artwork check [--name N] [--dir D]` validates the library (or the folder `D`, A.6.5); `artwork preview --name N --out PNG [--phases 4]` writes phases side by side; `gallery` also writes `<out>_artwork.png`.
 
 #### A.6.4 Acceptance (M11)
 
@@ -984,6 +984,16 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 | AC-42 | Phase 0 equals the still drawing, phase 1 equals phase 0, only moving parts change. |
 | AC-43 | Every artwork validation rule has a test; a 2.2 script with `artwork` fails. |
 | AC-44 | `artwork check`, `artwork preview` and the gallery sheet are tested. |
+
+#### A.6.5 Per-script artwork (M14, 2026-11-26)
+
+**Per-script artwork (M14, 2026-11-26).** A script may carry its own artwork files in an `artwork/` folder next to `script.json` (design: clip-publisher `docs/superpowers/specs/2026-11-26-claude-drawn-artwork-design.md` §5.1). An `artwork` layer named `N` resolves to `<script folder>/artwork/N.json` first, then `themes/<theme>/artwork/N.json`; the script folder is the script file's own folder, never the working directory. A name in the script folder that the theme library also has is a validation error at the layer (`artwork "N" in the script folder shadows the theme artwork`). Only `*.json` files whose stem matches `[a-z0-9_]{1,40}` count; other files and sub-folders are ignored. Unknown names suggest close names from both folders. `artwork check` and `artwork preview` take `--dir D`, which replaces the theme library by `D` (the palette still comes from `--theme`). `tools/publish_final.py` copies the script's `artwork/` folder (valid names only) into `final/<name>/artwork/`. No schema change: this applies to every script that can use `artwork` (2.3 and later). A script with no `artwork/` folder renders exactly as before.
+
+| ID | Criterion | Tests |
+|----|-----------|-------|
+| AC-57 | Script-folder lookup before the theme library, independent of the cwd; shadowing is an error; unknown names suggest from both folders; edited files are re-read; junk files are ignored. | `tests/test_artwork_script_dir.py` |
+| AC-58 | `artwork check --dir` and `artwork preview --dir` read only that folder. | `tests/test_artwork_cli.py` |
+| AC-59 | `publish_final.py` copies the script's `artwork/` folder (valid names only) and a republish replaces it. | `tests/test_publish_final_tool.py` |
 
 **A.7 Warrior kit.** Milestone M12, owner-approved 2026-11-22 (design: `docs/superpowers/specs/2026-11-22-male-warrior-kit-design.md`; approved look: `docs/reference/approved/warrior_male_roles.png`, `warrior_male_faces.png`). New fields need `schema_version` `"2.4"`.
 
@@ -1087,7 +1097,7 @@ Both use the overlap of A.2.3; every slide is still encoded alone.
 
 #### A.8.7 Acceptance (M13)
 
-AC-40…AC-50 are taken by A.6 and A.7, so M13 starts at AC-51.
+AC-40…AC-50 are taken by A.6 and A.7, so M13 starts at AC-51. M14 (A.6.5) continues at AC-57.
 
 | ID | Criterion | Tests |
 |----|-----------|-------|

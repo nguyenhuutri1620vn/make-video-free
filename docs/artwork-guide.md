@@ -77,6 +77,17 @@ theme knob `living.artwork_motion` scales everything. Example flame:
  "fill": {"color": "vermilion"}, "motion": {"kind": "flicker", "amp": 6}}
 ```
 
+## Per-script artwork (M14)
+
+A video can bring its own objects without adding them to the theme library: put the files in an `artwork/` folder next to its `script.json`. A layer `{"type": "artwork", "name": "N"}` looks in `<script folder>/artwork/N.json` first, then in `themes/<theme>/artwork/`. Pick names the theme library does not use: a script-folder file with a theme name is a validation error (it would silently replace the shared drawing).
+
+```bash
+python -m history_shorts artwork check --dir videos/my_video/artwork --name my_throne
+python -m history_shorts artwork preview --dir videos/my_video/artwork --name my_throne --out output/my_throne.png --phases 1
+```
+
+`--dir` reads only that folder (the palette still comes from `--theme`). `tools/publish_final.py` copies the folder into `final/<name>/artwork/`, so a published script still validates and renders.
+
 ## Checklist before using a new file
 
 - [ ] `artwork check` is clean.

@@ -87,3 +87,45 @@ def test_final_dir_is_the_main_repo_even_from_a_worktree(tool: ModuleType) -> No
     assert tool.final_dir_for(main / "tools" / "publish_final.py") == main / "final"
     wt = main / ".claude" / "worktrees" / "co-loa-2f38f6" / "tools" / "publish_final.py"
     assert tool.final_dir_for(wt) == main / "final"
+
+
+# M14 (AC-59): the script's own artwork/ folder travels with the final.
+
+
+def _artwork(script: Path, files: dict[str, str]) -> None:
+    folder = script.parent / "artwork"
+    folder.mkdir(exist_ok=True)
+    for name, text in files.items():
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+
+def test_publish_copies_artwork_folder(tool: ModuleType, tmp_path: Path) -> None:
+    video, script = _render(tmp_path)
+    _artwork(script, {"a.json": "{1}", "b_2.json": "{2}", "Bad.json": "x", ".tmp/c.json": "x",
+                      "a.png": "png", "notes.txt": "x"})  # fmt: skip
+    dest = tool.publish(video, script, None, tmp_path / "final")
+    art = dest / "artwork"
+    assert sorted(p.name for p in art.iterdir()) == ["a.json", "b_2.json"]
+    assert (art / "a.json").read_text(encoding="utf-8") == "{1}"
+
+
+def test_publish_without_artwork_unchanged(tool: ModuleType, tmp_path: Path) -> None:
+    video, script = _render(tmp_path)
+    dest = tool.publish(video, script, None, tmp_path / "final")
+    assert not (dest / "artwork").exists()
+    assert sorted(p.name for p in dest.iterdir()) == [
+        "co_loa.mp4", "co_loa.report.json", "final.json", "script.json"
+    ]  # fmt: skip
+
+
+def test_republish_replaces_old_artwork(tool: ModuleType, tmp_path: Path) -> None:
+    final = tmp_path / "final"
+    video, script = _render(tmp_path / "a")
+    _artwork(script, {"a.json": "{}"})
+    tool.publish(video, script, "co_loa", final)
+    video2, script2 = _render(tmp_path / "b")
+    _artwork(script2, {"b.json": "{}"})
+    dest = tool.publish(video2, script2, "co_loa", final)
+    assert sorted(p.name for p in (dest / "artwork").iterdir()) == ["b.json"]
