@@ -373,7 +373,9 @@ class ImagePlaneLayer:
     """One drawn plane of an ``image`` layer (the whole image, or its far, mid or near cut).
 
     ``first`` marks the plane that draws the frame (``frame`` mode); ``caption`` is the
-    credit of a photo ("" for an illustration until the theme label is applied).
+    layer's ``credit`` ("" when none). A photo's caption is its credit; an illustration's
+    is the theme label, followed by its credit when it has one (``chrome.caption_text``).
+    ``living`` is the slide's flag: a framed image there leaves room for its plane's motion.
     """
 
     file: Path
@@ -383,6 +385,7 @@ class ImagePlaneLayer:
     depth: Depth
     first: bool
     caption: str
+    living: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1020,7 +1023,7 @@ def _parse_image(ctx: Ctx, obj: dict[str, Any]) -> Layer:
         ctx.at("planes").error('planes need fit "fill"')
     if planes is not None and PLANE_KEY in obj:
         ctx.at(PLANE_KEY).error("give either 'plane' or 'planes'")
-    credit = unicodedata.normalize("NFC", ctx.str_(obj, "credit", default=""))
+    credit = unicodedata.normalize("NFC", ctx.str_(obj, "credit", default="")).strip()
     if len(credit) > MAX_CREDIT_CHARS:
         ctx.at("credit").error(f"must be at most {MAX_CREDIT_CHARS} characters")
     if kind == "photo" and not credit:

@@ -177,3 +177,8 @@ def test_push_in_zooms_to_focus() -> None:
     assert cy == pytest.approx(0.5, abs=1e-3)
     cx2, _ = _window_centre(None)
     assert cx2 == pytest.approx(0.5, abs=1e-3)
+
+
+def test_continue_needs_living_previous(tmp_path: Path) -> None:
+    errors = _errors(tmp_path, [{"motion": "zoom_in"}, {"living": True, "motion": "continue"}])
+    assert "continue needs a living previous slide" in errors, errors

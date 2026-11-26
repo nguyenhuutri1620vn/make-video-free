@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -243,3 +244,47 @@ def test_scene_without_images_unchanged(tmp_path: Path) -> None:
     script, _ = _load(tmp_path, [birds])
     assert _scene(script).depths == ()
     assert slide_images(script.slides[0]) == ()
+
+
+def _truncate(path: Path) -> Path:
+    """Cut a valid image file in half: the header still reads, the pixels do not."""
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+    return path
+
+
+def _noisy_png(path: Path, size: tuple[int, int] = SIZE) -> Path:
+    """An RGB PNG that does not compress to a few bytes, so half of it misses pixel data."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(0)
+    pixels = rng.integers(0, 255, (size[1], size[0], 3), dtype=np.uint8)
+    Image.fromarray(pixels).save(path)
+    return path
+
+
+def test_truncated_image_is_error(tmp_path: Path) -> None:
+    _truncate(_noisy_png(tmp_path / "a.png"))
+    errors = _errors(tmp_path, [_illustration()])
+    assert _has(errors, "layers[0].file", "not a readable image"), errors
+
+
+def test_truncated_plane_is_error(tmp_path: Path) -> None:
+    _noisy_png(tmp_path / "a.png")
+    planes = {"far": "far.png", "mid": "mid.png", "near": "near.png"}
+    for name in planes.values():
+        _noisy_png(tmp_path / name)
+    _truncate(tmp_path / "near.png")
+    errors = _errors(tmp_path, [_illustration(planes=planes)])
+    assert _has(errors, "layers[0].planes.near", "not a readable image"), errors
+
+
+def test_blank_credit_is_missing(tmp_path: Path) -> None:
+    _png(tmp_path / "a.png")
+    photo = {"type": "image", "file": "a.png", "kind": "photo", "credit": "   "}
+    assert _has(_errors(tmp_path, [photo]), "layers[0].credit", "required for a photo")
+    script, _ = _load(tmp_path, [_illustration(credit=" \t ")])
+    (layer,) = _scene(script).layers
+    assert isinstance(layer, ImagePlaneLayer) and layer.caption == ""
+    script, _ = _load(tmp_path, [{**photo, "credit": "  Ảnh: X  "}])
+    (layer,) = _scene(script).layers
+    assert isinstance(layer, ImagePlaneLayer) and layer.caption == "Ảnh: X"

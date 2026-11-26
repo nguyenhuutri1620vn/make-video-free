@@ -654,7 +654,8 @@ def _parse_slide(
 
 
 def _check_continue(pairs: list[tuple[Ctx, Slide | None]]) -> None:
-    """``continue`` repeats the previous slide's camera move, so that slide must move."""
+    """``continue`` repeats the previous slide's camera move, so that slide must move, and
+    as a living slide: a still slide's ``zoom_in`` is a different (whole-frame) move."""
     previous: Slide | None = None
     for position, (child, slide) in enumerate(pairs):
         if slide is not None and slide.motion == "continue":
@@ -662,6 +663,8 @@ def _check_continue(pairs: list[tuple[Ctx, Slide | None]]) -> None:
                 child.at("motion").error("continue needs a previous slide")
             elif previous is not None and previous.motion == "none":
                 child.at("motion").error("continue needs a moving previous slide")
+            elif previous is not None and not previous.living:
+                child.at("motion").error("continue needs a living previous slide")
         previous = slide
 
 

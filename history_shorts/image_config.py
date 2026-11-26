@@ -1,7 +1,8 @@
 """``image`` layers (M13, schema 2.5): file resolution and expansion into drawn planes.
 
 ``scene_config`` checks an ``image`` layer's shape. Here each one is resolved against the
-script folder, its files are checked (header only, no decode), and it is replaced by one
+script folder, its files are decoded once (at reduced size where the format allows it), so
+a truncated or corrupt file is reported here and not at render time, and it is replaced by one
 ``ImagePlaneLayer`` (the whole image, plane ``mid`` unless the layer says otherwise) or by
 three (its ``far``, ``mid`` and ``near`` cuts), with ``LayerScene.depths`` set in step.
 """
@@ -33,15 +34,22 @@ MIN_SHORT_SIDE: Final = 768  # px; smaller images look soft on a 1080-wide canva
 SINGLE_PLANE: Final[Depth] = "mid"
 
 
+DRAFT_SCALE: Final = 8  # JPEG decodes at 1/8 size for the check (DCT scaling, fast)
+UNREADABLE: Final = (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError)
+
+
 def _image_size(ctx: Ctx, path: Path) -> tuple[int, int] | None:
-    """The pixel size read from the file header, or None (error recorded)."""
+    """The pixel size of a file whose pixels decode, or None (error recorded)."""
     if not path.is_file():
         ctx.error(f"file not found: {path}")
         return None
     try:
         with Image.open(path) as im:
-            return im.size
-    except (OSError, ValueError, Image.DecompressionBombError):
+            size = im.size
+            im.draft(im.mode, (max(1, size[0] // DRAFT_SCALE), max(1, size[1] // DRAFT_SCALE)))
+            im.load()
+            return size
+    except UNREADABLE:
         ctx.error(f"not a readable image: {path}")
         return None
 
@@ -51,13 +59,15 @@ def _check_size(ctx: Ctx, size: tuple[int, int] | None) -> None:
         ctx.warning(f"short side {min(size)} px < {MIN_SHORT_SIDE} px")
 
 
-def _planes(ctx: Ctx, layer: ImageLayer, depth: Depth | None, base: Path) -> list[ImagePlaneLayer]:
+def _planes(
+    ctx: Ctx, layer: ImageLayer, depth: Depth | None, base: Path, living: bool
+) -> list[ImagePlaneLayer]:
     """The drawn planes of one image layer; ``ctx`` is the layer's path."""
     caption = layer.credit
 
     def plane(path: Path, plane_depth: Depth, first: bool) -> ImagePlaneLayer:
         return ImagePlaneLayer(
-            path, layer.kind, layer.fit, layer.focus, plane_depth, first, caption
+            path, layer.kind, layer.fit, layer.focus, plane_depth, first, caption, living
         )
 
     path = (base / layer.file).resolve() if layer.file else base
@@ -92,6 +102,7 @@ def resolve_images(
     if not any(isinstance(layer, ImageLayer) for layer in scene.layers):
         return scene
     indices = _parsed_indices(slide_obj, len(scene.layers))
+    living = slide_obj.get("living") is True
     layers: list[Layer] = []
     depths: list[Depth | None] = []
     for k, layer in enumerate(scene.layers):
@@ -100,7 +111,7 @@ def resolve_images(
             layers.append(layer)
             depths.append(depth)
             continue
-        expanded = _planes(ctx.at("layers").idx(indices[k]), layer, depth, base)
+        expanded = _planes(ctx.at("layers").idx(indices[k]), layer, depth, base, living)
         layers.extend(expanded)
         depths.extend(p.depth for p in expanded)
     return LayerScene(layers=tuple(layers), depths=tuple(depths))
