@@ -109,6 +109,7 @@ PALETTE_FALLBACKS: dict[str, str] = {
     "hull_dk": "black",
     "leaf_dk": "jade",
     "petal_tip": "pink",
+    "gray_lt": "brown_lt",  # M13 smoke
 }
 
 # Upper bounds from C-08: surface finish is sheen + fine grain only.
@@ -282,7 +283,7 @@ class AudioSpec:
 
 
 DEPTH_KEYS: Final = ("far", "mid", "near")
-PARTICLE_KINDS: Final = ("petals", "dust", "embers")
+PARTICLE_KINDS: Final = ("petals", "dust", "embers", "mist", "smoke", "rain", "light_rays")
 
 
 def _proxy(values: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -324,7 +325,17 @@ class LivingSpec:
     artwork_motion: float = 1.0  # scales every artwork file's motion (M11)
     particle_count: int = 14
     particle_colors: Mapping[str, str] = field(
-        default_factory=lambda: _proxy({"petals": "pink", "dust": "gold_lt", "embers": "vermilion"})
+        default_factory=lambda: _proxy(
+            {
+                "petals": "pink",
+                "dust": "gold_lt",
+                "embers": "vermilion",
+                "mist": "egg",
+                "smoke": "gray_lt",
+                "rain": "egg",
+                "light_rays": "gold_lt",
+            }
+        )
     )
 
 

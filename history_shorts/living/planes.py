@@ -355,12 +355,13 @@ def _scene_planes(
         rgba = matte(partial(draw_indexed, pairs=pairs, dctx=dctx), CANVAS_H, CANVAS_W)
         planes.append(ScenePlane(depth, fin.plane(rgba), tuple(indices)))
     slide = ctx.script.slides[ctx.slide_index]
-    if animated and slide.particles != "none":
-        rng = rng_for(ctx.style.seed, ctx.slide_index, PARTICLE_KEY)
+    if animated:
         spec, palette = ctx.theme.living, ctx.theme.palette
-        planes.append(
-            particle_sprite(slide.particles, spec, palette, rng, animator.frames, REGIONS["visual"])
-        )
+        for n, kind in enumerate(slide.particles):
+            rng = rng_for(ctx.style.seed, ctx.slide_index, PARTICLE_KEY + n)
+            planes.append(
+                particle_sprite(kind, spec, palette, rng, animator.frames, REGIONS["visual"])
+            )
     return planes
 
 

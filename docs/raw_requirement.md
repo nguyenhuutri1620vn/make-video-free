@@ -293,6 +293,7 @@ All coordinates are canvas pixels on 1080×1920 unless stated otherwise.
 | `hull_dk`             | [40, 20, 12]    | `black`        | boat hull bottom                 |
 | `leaf_dk`             | [24, 40, 34]    | `jade`         | lotus leaf                       |
 | `petal_tip`           | [240, 170, 150] | `pink`         | lotus petal tip                  |
+| `gray_lt`             | [176, 172, 164] | `brown_lt`     | smoke particles (2.5)            |
 
 **Default theme `themes/son_mai/theme.json`** (values from the approved prototype):
 
@@ -311,7 +312,8 @@ All coordinates are canvas pixels on 1080×1920 unless stated otherwise.
     "egg_tone": [226, 212, 184], "egg_gap": [58, 30, 20], "sheen": [255, 210, 160],
     "shadow": [10, 4, 2], "deep_warm": [70, 20, 12], "mountain_base": [60, 14, 10],
     "peak_base": [44, 11, 8], "river_top": [40, 12, 8], "hull_dk": [40, 20, 12],
-    "leaf_dk": [24, 40, 34], "petal_tip": [240, 170, 150]
+    "leaf_dk": [24, 40, 34], "petal_tip": [240, 170, 150],
+    "gray_lt": [176, 172, 164]
   },
   "fonts": {
     "title": "fonts/LiberationSerif-Bold.ttf",
@@ -888,7 +890,7 @@ M7 deliverables: `script.json` 2.1 fields, `export-narration`, audio manifest lo
 | Field | Where | Default | Notes |
 |-------|-------|---------|-------|
 | `living` | slide | `false` | The scene is split into planes (far, mid, near) that move at different speeds under the slide's `motion`; frame, seal, tag and text stay fixed. Ambient motion: clouds and birds drift, river ripples, boats bob, lotus sways, lanterns float and flicker, sun/moon glow pulses. `motion: none` drifts very slightly. |
-| `particles` | slide | `none` | `petals`, `dust`, `embers`: a few light particles in the visual region, on living slides only. |
+| `particles` | slide | `none` | `petals`, `dust`, `embers`: a few light particles in the visual region, on living slides only. Schema 2.5 adds `mist`, `smoke`, `rain`, `light_rays`, and accepts an array of up to two distinct names (e.g. `["mist", "embers"]`); each is drawn as its own looping sprite. |
 | `auto_sfx` | slide | `true` | A `whoosh` is added under a `slideleft`, `slideright`, `slideup`, `wipeleft`, `wiperight` or `circleopen` transition into this slide, panned with it, at theme `sfx.auto_whoosh_db`. |
 | `sfx[].sound` | cue | — | Instead of `file`: `gong`, `drum`, `bell`, `whoosh`, `wind`, `water`, synthesized in code (numpy/scipy, no AI, no download). Exactly one of `file` and `sound`. |
 | `sfx[].duration` | cue | — | Required for `wind` and `water` (0.5–14 s, must end within the slide); optional for `whoosh`; rejected for the others. |
@@ -897,7 +899,7 @@ M7 deliverables: `script.json` 2.1 fields, `export-narration`, audio manifest lo
 
 #### A.4.2 Theme additions (all optional)
 
-`living`: `travel_px` per plane (far 30, mid 60, near 90), `zoom_factor` (0.35, 0.7, 1.0), `idle_drift` 0.15, `prescale` 2, `loop_seconds` 2.0, `shake_px` 6, `shake_seconds` 0.4, `cloud_drift_px_s` 6, `bird_drift_px_s` 18, `bob_px` 5, `roll_deg` 1.2, `sway_deg` 1.0, `ripple_px` 2, `flicker` 0.06, `glow_pulse` 0.03, `particle_count` 14, `particle_colors` (`petals` pink, `dust` gold_lt, `embers` vermilion; palette keys).
+`living`: `travel_px` per plane (far 30, mid 60, near 90), `zoom_factor` (0.35, 0.7, 1.0), `idle_drift` 0.15, `prescale` 2, `loop_seconds` 2.0, `shake_px` 6, `shake_seconds` 0.4, `cloud_drift_px_s` 6, `bird_drift_px_s` 18, `bob_px` 5, `roll_deg` 1.2, `sway_deg` 1.0, `ripple_px` 2, `flicker` 0.06, `glow_pulse` 0.03, `particle_count` 14, `particle_colors` (`petals` pink, `dust` gold_lt, `embers` vermilion, `mist` egg, `smoke` gray_lt, `rain` egg, `light_rays` gold_lt; palette keys).
 `sfx`: `sample_rate` 48000 (or 44100), `auto_whoosh_db` −14, `reverb_wet` 0.25, `reverb_seconds` 2.2, `jitter` 0.03.
 
 #### A.4.3 Rendering

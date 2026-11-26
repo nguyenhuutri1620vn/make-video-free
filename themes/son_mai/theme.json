@@ -13,7 +13,8 @@
     "egg_tone": [226, 212, 184], "egg_gap": [58, 30, 20], "sheen": [255, 210, 160],
     "shadow": [10, 4, 2], "deep_warm": [70, 20, 12], "mountain_base": [60, 14, 10],
     "peak_base": [44, 11, 8], "river_top": [40, 12, 8], "hull_dk": [40, 20, 12],
-    "leaf_dk": [24, 40, 34], "petal_tip": [240, 170, 150]
+    "leaf_dk": [24, 40, 34], "petal_tip": [240, 170, 150],
+    "gray_lt": [176, 172, 164]
   },
   "fonts": {
     "title": "fonts/LiberationSerif-Bold.ttf",

@@ -101,7 +101,18 @@ ACTION_SECONDS: tuple[float, float] = (0.3, 10.0)
 SOUND_NAMES: tuple[str, ...] = ("gong", "drum", "bell", "whoosh", "wind", "water")
 BED_SOUNDS: tuple[str, ...] = ("wind", "water")  # need a ``duration``
 HIT_SOUNDS: tuple[str, ...] = ("gong", "drum")  # may ``shake`` the scene
-PARTICLE_NAMES: tuple[str, ...] = ("none", "petals", "dust", "embers")
+PARTICLE_NAMES: tuple[str, ...] = (
+    "none",
+    "petals",
+    "dust",
+    "embers",
+    "mist",
+    "smoke",
+    "rain",
+    "light_rays",
+)
+V25_PARTICLE_NAMES: tuple[str, ...] = ("mist", "smoke", "rain", "light_rays")  # new in 2.5
+MAX_PARTICLE_KINDS = 2
 BED_SECONDS = (0.5, 14.0)
 V22_CUE_KEYS: tuple[str, ...] = ("sound", "duration", "shake")
 
@@ -200,7 +211,7 @@ class Slide:
     sfx: tuple[SfxCue, ...] = ()
     music_cut: MusicCut | None = None
     living: bool = False  # parallax planes and ambient motion (2.2)
-    particles: str = "none"
+    particles: tuple[str, ...] = ()  # up to two kinds (2.5 allows a pair); () = none
     auto_sfx: bool = True  # a whoosh on moving transitions into this slide (2.2)
     actions: tuple[SlideAction, ...] = ()  # timed character actions (2.3)
 
@@ -518,11 +529,38 @@ def _check_v25_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
     message = f'requires schema_version "{IMAGE_SCHEMA_VERSION}"'
     if obj.get("transition") in V25_TRANSITIONS:
         ctx.at("transition").error(f'"{obj["transition"]}" {message}')
+    particles = obj.get("particles")
+    if isinstance(particles, list):
+        ctx.at("particles").error(f"an array {message}")
+    elif particles in V25_PARTICLE_NAMES:
+        ctx.at("particles").error(f'"{particles}" {message}')
     scene = obj.get("scene")
     layers = scene.get("layers") if isinstance(scene, dict) else None
     for n, layer in enumerate(layers if isinstance(layers, list) else []):
         if isinstance(layer, dict) and layer.get("type") in V25_LAYER_TYPES:
             ctx.at("scene").at("layers").idx(n).at("type").error(message)
+
+
+def _parse_particles(ctx: Ctx, obj: Mapping[str, Any]) -> tuple[str, ...]:
+    """``particles``: a name, or (2.5) an array of up to two distinct names; ``none`` = ()."""
+    raw = obj.get("particles", "none")
+    if not isinstance(raw, list):
+        name = ctx.choice(obj, "particles", PARTICLE_NAMES, default="none")
+        return () if name == "none" else (name,)
+    here = ctx.at("particles")
+    if not 1 <= len(raw) <= MAX_PARTICLE_KINDS:
+        here.error(f"must list 1 to {MAX_PARTICLE_KINDS} particle names")
+        return ()
+    names: list[str] = []
+    for n, item in enumerate(raw):
+        if not isinstance(item, str) or item not in PARTICLE_NAMES or item == "none":
+            allowed = ", ".join(PARTICLE_NAMES[1:])
+            here.idx(n).error(f"must be one of {allowed}")
+        elif item in names:
+            here.idx(n).error(f'"{item}" is listed twice')
+        else:
+            names.append(item)
+    return tuple(names)
 
 
 def _parse_action(ctx: Ctx, raw: object) -> SlideAction | None:
@@ -604,7 +642,7 @@ def _parse_slide(
         sfx=_parse_sfx(ctx, obj, base, level),
         music_cut=_parse_music_cut(ctx, obj),
         living=ctx.bool_(obj, "living", default=False),
-        particles=ctx.choice(obj, "particles", PARTICLE_NAMES, default="none"),
+        particles=_parse_particles(ctx, obj),
         auto_sfx=ctx.bool_(obj, "auto_sfx", default=True),
         actions=_parse_actions(ctx, obj),
     )

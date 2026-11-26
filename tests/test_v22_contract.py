@@ -36,7 +36,7 @@ def test_v22_accepts_living_fields(tmp_script: ScriptFactory) -> None:
     )
     slide = load_script(path)[0].slides[0]
     assert slide.living is True
-    assert slide.particles == "petals"
+    assert slide.particles == ("petals",)
     assert slide.auto_sfx is False
 
 
@@ -53,7 +53,7 @@ def test_v21_rejects_living_fields(tmp_script: ScriptFactory) -> None:
 
 def test_v21_script_defaults_unchanged(tmp_script: ScriptFactory) -> None:
     slide = load_script(_script(tmp_script, "2.1", {"title": "A"}))[0].slides[0]
-    assert (slide.living, slide.particles, slide.auto_sfx) == (False, "none", True)
+    assert (slide.living, slide.particles, slide.auto_sfx) == (False, (), True)
 
 
 def test_sound_cue_parsed(tmp_script: ScriptFactory) -> None:
