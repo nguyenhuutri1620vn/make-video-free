@@ -1024,9 +1024,9 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 | `fit` | no | `fill` (default for `illustration`): covers the visual region inside the gold frame, centre-cropped on `focus`, faded at its top and bottom edge (theme `image.feather_px`). `frame` (default for `photo`): the whole picture inside a lacquer "artefact" frame (two gold lines) on the lacquer ground. |
 | `focus` | no | `[u, v]`, 0–1 each, default `[0.5, 0.5]`: crop centre, and the point `push_in` and `zoomthrough` move toward. |
 | `planes` | no | `{ "far", "mid", "near" }`: three PNG files of the same pixel size as `file` (RGBA cut-outs made elsewhere). Only with `fit: fill`; not together with `plane`. Without it the whole image is one plane (`mid`, or the layer's `plane`). |
-| `credit` | photo: yes | Caption under the picture, at most 80 characters. |
+| `credit` | photo: yes; illustration: no | Source line in the caption, at most 80 characters. |
 
-- An illustration always gets the theme label (`image.label`, default "Ảnh minh hoạ") as its caption; a script cannot switch it off. A photo's caption is its `credit`.
+- An illustration's caption is always the theme label (`image.label`, default "Ảnh minh hoạ"), followed by " · " and its `credit` when one is given; a script cannot switch the label off. A photo's caption is its `credit`.
 - A slide with `claim: true` and an `illustration` layer is an error: an AI picture is never evidence.
 - Photos keep the theme's fine grain like every drawn layer; slide `tone` applies to both kinds.
 - `image` layers mix with drawn layers in listed order (a `birds` or `lanterns` layer after an `image` is drawn over it).
@@ -1091,9 +1091,9 @@ AC-40…AC-50 are taken by A.6 and A.7, so M13 starts at AC-51.
 | AC-51 | The `image` layer contract and its validation (A.8.1, A.8.6): kinds, fit defaults, `focus`, `planes` sizes, credit, claim rule, schema gate. | `tests/test_image_config.py` |
 | AC-52 | `fill` and `frame` draw correctly (crop on `focus`, feather at top and bottom, frame lines, three planes composite to the flat image); theme `image` defaults and overrides. | `tests/test_image_layer.py` |
 | AC-53 | The caption is drawn in the chrome: a photo's credit, the theme label on an illustration, none otherwise, still on living slides. | `tests/test_image_caption.py` |
-| AC-54 | Living slides move image planes by depth; a first frame matches the still; a single image is one `mid` plane. | `tests/test_living_image.py` |
+| AC-54 | Living slides move image planes by depth; a first frame matches the still; a single image is one `mid` plane. | `tests/test_living_image.py`, `tests/test_image_config.py` |
 | AC-55 | `continue` and `push_in`: resolved motions, chained easing meets at equal speed, validation rules, `push_in` holds the focus point. | `tests/test_motion_continue.py` |
-| AC-56 | `zoomthrough` and `depthfade` (xfade names, automatic centred whoosh, staggered planes, warning on still), and the four new particles with pairs and their colours. | `tests/test_transitions_m13.py`, `tests/test_particles_m13.py` |
+| AC-56 | `zoomthrough` and `depthfade` (xfade names, automatic centred whoosh, staggered planes, warning on still), and the four new particles with pairs and their colours. | `tests/test_transitions_m13.py`, `tests/test_particles_m13.py`, `tests/test_config_theme.py` |
 
 ---
 

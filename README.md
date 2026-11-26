@@ -259,7 +259,7 @@ With `"schema_version": "2.5"` a scene may hold your own picture files (the rend
   "planes": { "far": "s2_far.png", "mid": "s2_mid.png", "near": "s2_near.png" } }
 ```
 
-A photo needs a `credit` (at most 80 characters) and sits in a gold frame by default; an illustration fills the scene, is always captioned "Ảnh minh hoạ" and cannot be on a `claim` slide. Living slides move `planes` by depth. New: motions `continue`, `push_in`; transitions `zoomthrough`, `depthfade`; particles `mist`, `smoke`, `rain`, `light_rays` (or an array of two). Details: spec A.8.
+A photo needs a `credit` (at most 80 characters, optional for an illustration) and sits in a gold frame by default; an illustration fills the scene, is always captioned "Ảnh minh hoạ" (followed by " · credit" when it has one) and cannot be on a `claim` slide. Living slides move `planes` by depth. New: motions `continue`, `push_in`; transitions `zoomthrough`, `depthfade`; particles `mist`, `smoke`, `rain`, `light_rays` (or an array of two). Details: spec A.8.
 
 ### Sources workflow
 
