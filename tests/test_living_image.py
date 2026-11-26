@@ -162,3 +162,57 @@ def test_image_planes_cover_region_under_motion(tmp_path: Path, theme: Theme) ->
     for t in (0.2, 0.4, 0.7, 1.2, 1.8):
         frame = _frame(video, t)[inner]
         assert int(((frame <= 2).all(axis=-1)).sum()) == 0, t
+
+
+# --- a framed photo stays inside the chrome's inner frame under motion (final review) -------
+
+PHOTO_RGB = (40, 200, 60)
+
+
+def _photo_script(folder: Path, slides: list[dict[str, Any]]) -> Path:
+    Image.new("RGB", (1200, 900), PHOTO_RGB).save(folder / "photo.png")
+    layer = {"type": "image", "file": "photo.png", "kind": "photo", "credit": "Ảnh: Bảo tàng"}
+    body = [
+        {"title": "Ảnh", "duration": 2, "living": True, "particles": "none",
+         "scene": {"layers": [layer]}, **slide}
+        for slide in slides
+    ]  # fmt: skip
+    data = {"schema_version": "2.5", "title": "T", "sources": ["Nguồn"], "slides": body}
+    path = folder / "script.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _green_box(frame: npt.NDArray[np.uint8]) -> tuple[int, int, int, int]:
+    px = frame.astype(np.int16)
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    green = (g > 40) & (g > 2 * r) & (g > 2 * b)  # also while a slide fades in or out
+    ys, xs = np.nonzero(green)
+    assert len(xs) > 10_000, "the photo is not on screen"
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+@pytest.mark.ffmpeg
+@requires_ffmpeg
+def test_framed_photo_stays_inside_chrome_frame(tmp_path: Path, theme: Theme) -> None:
+    from history_shorts import chrome
+
+    shake = [{"sound": "gong", "at": 0.4, "shake": True}]
+    slides = [
+        {"motion": "push_in", "sfx": shake},
+        {"motion": "pan_left"},
+        {"motion": "continue", "sfx": shake},
+        {"motion": "pan_down"},
+    ]
+    out = tmp_path / "framed.mp4"
+    assert (
+        main(["render", "--script", str(_photo_script(tmp_path, slides)), "--out", str(out)]) == 0
+    )
+    # the photo's outer frame line spans this far past the photo itself
+    spec = theme.image
+    lines = spec.frame_width / 3 + spec.frame_gap + spec.frame_width
+    inner = chrome.FRAME_INNER_INSET + chrome.FRAME_INNER_WIDTH / 2
+    for t in [2 * k + dt for k in range(len(slides)) for dt in (0.35, 0.8, 1.25, 1.65)]:
+        x0, y0, x1, y1 = _green_box(_frame(out, t))
+        assert x0 - lines > inner and x1 + lines < 1080 - inner, (t, x0, x1)
+        assert y0 - lines >= VISUAL.y0 and y1 + lines <= VISUAL.y1, (t, y0, y1)

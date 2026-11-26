@@ -30,6 +30,7 @@ from history_shorts.compose import (
     GROUND_LAYER,
     DrawContext,
     SlideContext,
+    photo_cover,
     rng_for,
 )
 from history_shorts.config import LivingSpec, Theme, ToneSpec
@@ -54,7 +55,7 @@ from history_shorts.scene_config import (
     SunLayer,
 )
 from history_shorts.text import draw_text, plan_text
-from history_shorts.textures import grain_field, lacquer_ground, sheen_field, tone_grade
+from history_shorts.textures import grain_field, lacquer_ground, sheen_field, tone_grade, unlit
 
 TEXT_FONTS: Final = ("title", "subtitle")
 EDGE_SLACK: Final = 2  # px beyond travel + shake that an edge sprite is extended
@@ -405,7 +406,7 @@ def _top_planes(ctx: SlideContext, fin: _Finish) -> TopPlanes:
     waves = fin.plane(
         _canvas_rgba(lambda cv: chrome.draw_waves(cv, theme.palette, theme.chrome.waves))
     )
-    glow = sheen_field(CANVAS_H, CANVAS_W, theme.palette, ctx.style.sheen)
+    glow = unlit(sheen_field(CANVAS_H, CANVAS_W, theme.palette, ctx.style.sheen), photo_cover(ctx))
     sheen = np.asarray(glow * fin.grain, dtype=np.float32)
     text_in = slide.text_in != "none"
     text = None

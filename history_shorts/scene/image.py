@@ -1,56 +1,147 @@
 """Image planes (M13): a local illustration or photo drawn into the visual region.
 
 ``fill`` covers the whole visual region, cropped around the layer's ``focus`` and faded in
-over ``feather_px`` at its top and bottom edges. ``frame`` fits the whole image inside the
-region inset by ``frame_margin``, and its first plane draws a double line around it. The
-image is resampled with Lanczos on the 8-bit source and composited premultiplied, so the
-drawer is linear in the background (living slides recover it by drawing on black and white).
+over ``feather_px`` at its top and bottom edges. ``frame`` fits the whole image, with its
+double line, inside the visual region and the chrome's inner frame line (``frame_layout``),
+and its first plane draws that line. The image is resampled with Lanczos on the 8-bit
+source and composited premultiplied, so the drawer is linear in the background (living
+slides recover it by drawing on black and white).
 """
 
 from __future__ import annotations
 
-from typing import Final
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 from PIL import Image
 
+from history_shorts import chrome
 from history_shorts.canvas import Canvas
 from history_shorts.compose import DrawContext, over
-from history_shorts.config import ImageSpec
+from history_shorts.config import ImageSpec, Theme
+from history_shorts.image_config import slide_images
 from history_shorts.image_load import load_source, to_premul
-from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
+from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS, visual_point
+from history_shorts.living.motion import ZOOM_STEP
 from history_shorts.living.types import FloatRGBA
-from history_shorts.primitives import Box, FloatImage
+from history_shorts.primitives import Box, FloatImage, FloatMask
 from history_shorts.scene_config import ImagePlaneLayer
 
 from .registry import LayerDrawer, entry
 
+if TYPE_CHECKING:
+    from history_shorts.script_config import Slide
+
 REGION: Final = "visual"
 INNER_LINE_RATIO: Final = 1 / 3  # inner frame line width, relative to the outer line
+PUSH_ZOOM: Final = 2  # push_in zooms twice the zoom_in step (``motion.camera``)
 
 
 def _int_box(box: Box) -> tuple[int, int, int, int]:
     return round(box.x0), round(box.y0), round(box.x1), round(box.y1)
 
 
-def _frame_area(spec: ImageSpec) -> Box:
-    region, m = REGIONS[REGION], spec.frame_margin
-    return Box(region.x0 + m, region.y0 + m, region.x1 - m, region.y1 - m)
+def frame_lines(spec: ImageSpec) -> float:
+    """How far past the image the frame's outer line reaches (0 without lines)."""
+    outer = float(spec.frame_width)
+    return outer * INNER_LINE_RATIO + spec.frame_gap + outer if outer > 0 else 0.0
 
 
-def image_box(layer: ImagePlaneLayer, spec: ImageSpec) -> Box:
-    """The drawn photo or illustration box, in whole canvas pixels."""
+@dataclass(frozen=True, slots=True)
+class _Camera:
+    """The largest moves a living plane makes (``motion.camera``), in output px."""
+
+    travel: float = 0.0  # pans; the idle drift of ``none`` is a fraction of it
+    shake: float = 0.0  # added on hits, under any motion
+    zoom: float = 0.0  # zoom_in and zoom_out, about the canvas centre
+    push: float = 0.0  # push_in, about the focus point
+
+    def lower(self, lo: float, centre: float, focus: float) -> float:
+        """The smallest start of an edge that every move keeps at or above ``lo``."""
+        return max(
+            lo + self.travel + self.shake,
+            (lo + self.shake + centre * self.zoom) / (1 + self.zoom),
+            (lo + self.shake + focus * self.push) / (1 + self.push),
+        )
+
+    def upper(self, hi: float, centre: float, focus: float) -> float:
+        """The largest end of an edge that every move keeps at or below ``hi``."""
+        return min(
+            hi - self.travel - self.shake,
+            (hi - self.shake + centre * self.zoom) / (1 + self.zoom),
+            (hi - self.shake + focus * self.push) / (1 + self.push),
+        )
+
+    def reach(self, start: float, end: float, centre: float, focus: float) -> tuple[float, float]:
+        """How far an edge pair ``start``-``end`` can be carried by any move."""
+        back = max(self.travel, (centre - start) * self.zoom, (focus - start) * self.push)
+        ahead = max(self.travel, (end - centre) * self.zoom, (end - focus) * self.push)
+        return start - self.shake - back, end + self.shake + ahead
+
+
+def _camera(layer: ImagePlaneLayer, theme: Theme) -> _Camera:
+    if not layer.living:
+        return _Camera()
+    spec = theme.living
+    step = ZOOM_STEP * spec.zoom_factor[layer.depth]
+    return _Camera(spec.travel_px[layer.depth], spec.shake_px, step, PUSH_ZOOM * step)
+
+
+@dataclass(frozen=True, slots=True)
+class FrameLayout:
+    """Where an image sits: ``box`` (the picture), ``outer`` (with its frame lines) and
+    ``reach`` (``outer`` under every camera move of its plane; ``outer`` on a still slide)."""
+
+    box: Box
+    outer: Box
+    reach: Box
+
+
+def _limits(theme: Theme) -> Box:
+    """The box a framed image's outer line, wherever it moves, stays in: the visual region
+    and the chrome's inner frame line, less ``frame_margin``, and the caption band below."""
+    region, margin = REGIONS[REGION], theme.image.frame_margin
+    inner = chrome.FRAME_INNER_INSET + chrome.FRAME_INNER_WIDTH / 2
+    bottom = region.y1 - margin - chrome.caption_band(theme) - margin
+    return Box(
+        max(region.x0, inner) + margin,
+        region.y0 + margin,
+        min(region.x1, CANVAS_W - inner) - margin,
+        bottom,
+    )
+
+
+def frame_layout(layer: ImagePlaneLayer, theme: Theme) -> FrameLayout:
+    """The image's boxes in canvas pixels (``box`` whole pixels)."""
     if layer.fit == "fill":
-        return Box(*_int_box(REGIONS[REGION]))
+        region = Box(*_int_box(REGIONS[REGION]))
+        return FrameLayout(region, region, region)
+    lines = frame_lines(theme.image)
+    limits, cam = _limits(theme), _camera(layer, theme)
+    fx, fy = visual_point(*layer.focus)
+    cx, cy = CANVAS_W / 2, CANVAS_H / 2
+    ax0 = math.ceil(cam.lower(limits.x0, cx, fx) + lines)
+    ay0 = math.ceil(cam.lower(limits.y0, cy, fy) + lines)
+    ax1 = max(ax0 + 1, math.floor(cam.upper(limits.x1, cx, fx) - lines))
+    ay1 = max(ay0 + 1, math.floor(cam.upper(limits.y1, cy, fy) - lines))
     w, h = load_source(layer.file).size
-    area = _frame_area(spec)
-    ax0, ay0, ax1, ay1 = _int_box(area)
     scale = min((ax1 - ax0) / w, (ay1 - ay0) / h)
     dw = min(ax1 - ax0, max(1, round(w * scale)))
     dh = min(ay1 - ay0, max(1, round(h * scale)))
     x0 = ax0 + (ax1 - ax0 - dw) // 2
     y0 = ay0 + (ay1 - ay0 - dh) // 2
-    return Box(x0, y0, x0 + dw, y0 + dh)
+    box = Box(x0, y0, x0 + dw, y0 + dh)
+    outer = Box(box.x0 - lines, box.y0 - lines, box.x1 + lines, box.y1 + lines)
+    rx0, rx1 = cam.reach(outer.x0, outer.x1, cx, fx)
+    ry0, ry1 = cam.reach(outer.y0, outer.y1, cy, fy)
+    return FrameLayout(box, outer, Box(rx0, ry0, rx1, ry1))
+
+
+def image_box(layer: ImagePlaneLayer, theme: Theme) -> Box:
+    """The drawn photo or illustration box, in whole canvas pixels."""
+    return frame_layout(layer, theme).box
 
 
 def _crop(size: tuple[int, int], box: tuple[int, int], focus: tuple[float, float]) -> Box:
@@ -94,10 +185,11 @@ def _resize(
     return np.asarray(np.concatenate([np.clip(out[..., :3], 0, alpha), alpha], -1), np.float32)
 
 
-def plane_rgba(layer: ImagePlaneLayer, spec: ImageSpec) -> tuple[FloatRGBA, Box]:
+def plane_rgba(layer: ImagePlaneLayer, theme: Theme) -> tuple[FloatRGBA, Box]:
     """The plane's premultiplied RGBA pixels and the canvas box they cover (no frame)."""
+    spec = theme.image
     src = load_source(layer.file)
-    box = image_box(layer, spec)
+    box = image_box(layer, theme)
     x0, y0, x1, y1 = _int_box(box)
     size = (x1 - x0, y1 - y0)
     if layer.fit == "fill":
@@ -126,15 +218,29 @@ def _draw_frame(img: FloatImage, box: Box, spec: ImageSpec, ctx: DrawContext) ->
 def draw_image(img: FloatImage, layer: ImagePlaneLayer, ctx: DrawContext, index: int) -> FloatImage:
     """Composite the plane over ``img``; ``index`` is unused (no randomness)."""
     del index
-    spec = ctx.theme.image
-    rgba, box = plane_rgba(layer, spec)
+    rgba, box = plane_rgba(layer, ctx.theme)
     x0, y0, x1, y1 = _int_box(box)
     out = img.copy()
     region = out[y0:y1, x0:x1]
     region[:] = rgba[..., :3] + region * (1 - rgba[..., 3:4])
     if layer.fit == "frame" and layer.first:
-        out = _draw_frame(out, box, spec, ctx)
+        out = _draw_frame(out, box, ctx.theme.image, ctx)
     return out
+
+
+def photo_cover(slide: Slide, theme: Theme) -> FloatMask | None:
+    """Coverage (0-1) of the slide's photos on the canvas, where the sheen is left out
+    (a photo is a record: it gets the grain and the tone, not the painted glow); ``None``
+    when the slide has no photo."""
+    photos = [layer for layer in slide_images(slide) if layer.kind == "photo"]
+    if not photos:
+        return None
+    cover = np.zeros((CANVAS_H, CANVAS_W), dtype=np.float32)
+    for layer in photos:
+        rgba, box = plane_rgba(layer, theme)
+        x0, y0, x1, y1 = _int_box(box)
+        np.maximum(cover[y0:y1, x0:x1], rgba[..., 3], out=cover[y0:y1, x0:x1])
+    return cover
 
 
 DRAWERS: dict[type, LayerDrawer] = dict([entry(ImagePlaneLayer, draw_image)])

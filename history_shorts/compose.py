@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 from . import chrome
 from .canvas import Canvas
 from .config import Palette, Script, SheenSpec, Theme
+from .image_config import slide_images
 from .layout import CANVAS_H, CANVAS_W, REGIONS, SAFE_ZONE
 from .primitives import Box, FloatImage, FloatMask
 from .text import TextPlan, draw_text, plan_text
@@ -244,10 +245,29 @@ def _step_scene(ctx: SlideContext, state: SlideState) -> None:
     state.set_array(result)
 
 
+def photo_cover(ctx: SlideContext) -> FloatMask | None:
+    """Where the slide's photos cover the canvas (M13), which the sheen skips; ``None``
+    without a photo (every slide before schema 2.5)."""
+    slide = ctx.script.slides[ctx.slide_index]
+    if not any(image.kind == "photo" for image in slide_images(slide)):
+        return None
+    from history_shorts.scene.image import photo_cover as cover  # scene imports compose
+
+    return cover(slide, ctx.theme)
+
+
 def _step_finish(ctx: SlideContext, state: SlideState) -> None:
     rng = rng_for(ctx.style.seed, ctx.slide_index, FINISH_LAYER)
+    theme = ctx.theme
     state.set_array(
-        finish(state.array(), rng, ctx.theme.palette, ctx.style.sheen, ctx.theme.textures.grain)
+        finish(
+            state.array(),
+            rng,
+            theme.palette,
+            ctx.style.sheen,
+            theme.textures.grain,
+            photo_cover(ctx),
+        )  # fmt: skip
     )
 
 

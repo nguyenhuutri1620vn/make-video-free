@@ -9,14 +9,15 @@ Geometry is copied from the approved prototype (``lac.frame``, ``lac.tag_pill``,
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from history_shorts.canvas import Canvas
 from history_shorts.config import Palette, Theme, WavesSpec
 from history_shorts.image_config import slide_images
-from history_shorts.layout import CANVAS_W
+from history_shorts.layout import CANVAS_H, CANVAS_W, SAFE_ZONE
 from history_shorts.primitives import Box
 from history_shorts.text import font
 
@@ -231,9 +232,12 @@ def draw_footer(img: Image.Image, theme: Theme) -> None:
 # Image caption (M13): photo credit or the AI-illustration label, in the fixed chrome
 # --------------------------------------------------------------------------------------
 
-CAPTION_INSET: Final = 12  # px from the box's right and bottom edges
+CAPTION_INSET: Final = 12  # px kept from the picture's edge, the safe zone and the frame line
 CAPTION_SHEAR: Final = 0.2  # slant of the italic (the subtitle font has no italic face)
 CAPTION_JOIN: Final = " · "
+CAPTION_ELLIPSIS: Final = "…"
+SHADOW_REACH: Final = 3  # the backing's blur tail, in multiples of ``caption_shadow_px``
+CAPTION_SAMPLE: Final = "ẢỆỹgjy|"  # tall marks and descenders: the caption band's height
 
 
 def caption_text(slide: Slide, theme: Theme) -> str:
@@ -248,33 +252,126 @@ def caption_text(slide: Slide, theme: Theme) -> str:
     return CAPTION_JOIN.join(part for part in (theme.image.label, first.caption) if part)
 
 
-def draw_image_caption(img: Image.Image, text: str, box: Box, theme: Theme) -> None:
-    """Italic ``text`` right-aligned ``CAPTION_INSET`` px inside the bottom-right of ``box``."""
+@dataclass(frozen=True, slots=True)
+class _Sprite:
+    """A caption drawn on its own: glyph and backing masks (L, same size) and their ink."""
+
+    text: Image.Image
+    shadow: Image.Image | None
+    ink: Box  # inside the sprite
+
+
+def _sprite(text: str, theme: Theme) -> _Sprite:
+    """The slanted caption with its soft dark backing, as masks."""
     spec = theme.image
     face = font(theme.fonts.subtitle, spec.caption_size)
     _, _, right_f, bottom_f = face.getbbox(text)
     right, bottom = math.ceil(right_f), math.ceil(bottom_f)
-    pad = round(spec.caption_size * CAPTION_SHEAR) + 1
-    mask = Image.new("L", (right + pad * 2, bottom + 2), 0)
-    ImageDraw.Draw(mask).text((pad, 0), text, font=face, fill=255)
-    # x_src = x + shear * (y - baseline): slants the glyph tops to the right
+    spread = SHADOW_REACH * spec.caption_shadow_px
+    height = bottom + 2 + 2 * spread
+    pad = math.ceil(CAPTION_SHEAR * height) + 1
+    mask = Image.new("L", (right + 2 * pad + 2 * spread, height), 0)
+    ImageDraw.Draw(mask).text((pad + spread, spread), text, font=face, fill=255)
+    # x_src = x + shear * (y - height): slants the glyph tops to the right
     shear = CAPTION_SHEAR
     mask = mask.transform(
-        mask.size,
-        Image.Transform.AFFINE,
-        (1, shear, -shear * mask.height, 0, 1, 0),
+        mask.size, Image.Transform.AFFINE, (1, shear, -shear * height, 0, 1, 0),
         Image.Resampling.BICUBIC,
+    )  # fmt: skip
+    shadow = None
+    px, alpha = spec.caption_shadow_px, spec.caption_shadow_alpha
+    if px > 0 and alpha > 0:
+        grown = mask.filter(ImageFilter.MaxFilter(2 * px + 1)).filter(ImageFilter.GaussianBlur(px))
+        shadow = grown.point(lambda v: round(v * alpha))
+    glyphs = mask.point(lambda v: round(v * spec.caption_alpha))
+    boxes = [b for b in (glyphs.getbbox(), shadow.getbbox() if shadow else None) if b]
+    if not boxes:
+        return _Sprite(glyphs, shadow, Box(0, 0, 0, 0))
+    ink = Box(
+        min(b[0] for b in boxes), min(b[1] for b in boxes),
+        max(b[2] for b in boxes), max(b[3] for b in boxes),
+    )  # fmt: skip
+    return _Sprite(glyphs, shadow, ink)
+
+
+def caption_band(theme: Theme) -> int:
+    """The height a one-line caption needs, backing included (room kept under a frame)."""
+    return math.ceil(_sprite(CAPTION_SAMPLE, theme).ink.height)
+
+
+def _caption_bounds() -> Box:
+    """Where caption ink may go: the safe zone, inside the chrome's inner frame line."""
+    inner = FRAME_INNER_INSET + FRAME_INNER_WIDTH / 2
+    return Box(
+        max(SAFE_ZONE.x0, inner) + CAPTION_INSET,
+        max(SAFE_ZONE.y0, inner) + CAPTION_INSET,
+        min(SAFE_ZONE.x1, CANVAS_W - inner) - CAPTION_INSET,
+        min(SAFE_ZONE.y1, CANVAS_H - inner) - CAPTION_INSET,
     )
-    mask = mask.point(lambda v: round(v * spec.caption_alpha))
-    x = round(box.x1) - CAPTION_INSET - (right + pad)
-    y = round(box.y1) - CAPTION_INSET - bottom
-    img.paste(Image.new("RGB", mask.size, theme.palette[spec.caption_color]), (x - pad, y), mask)
+
+
+def _fit(text: str, width: float, theme: Theme) -> tuple[str, _Sprite]:
+    """``text`` as drawn within ``width``: shortened with an ellipsis when it is too long."""
+    sprite = _sprite(text, theme)
+    words = text
+    while sprite.ink.width > width and words:
+        words = words[:-1].rstrip(" ·")
+        text = words + CAPTION_ELLIPSIS
+        sprite = _sprite(text, theme)
+    return text, sprite
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionLayout:
+    """The caption as drawn: its text (possibly shortened) and its ink box on the canvas,
+    backing included."""
+
+    text: str
+    box: Box
+    sprite: _Sprite
+    origin: tuple[int, int]
+
+
+def caption_layout(slide: Slide, theme: Theme) -> CaptionLayout | None:
+    """Where the slide's caption goes, or ``None`` without one.
+
+    A ``fill`` picture's caption sits ``CAPTION_INSET`` inside its bottom-right corner; a
+    framed picture's sits under the frame's outer line (below wherever the plane's motion
+    takes it, on a living slide), right-aligned with it. Either way the ink stays inside the
+    safe zone (YouTube's buttons are to its right) and the chrome's inner frame line."""
+    from history_shorts.scene.image import frame_layout  # scene imports compose imports chrome
+
+    text = caption_text(slide, theme)
+    if not text:
+        return None
+    layout = frame_layout(slide_images(slide)[0], theme)
+    bounds = _caption_bounds()
+    if layout.box == layout.outer:  # fill: on the picture's bottom edge
+        right = min(layout.box.x1 - CAPTION_INSET, bounds.x1)
+        edge, below = min(layout.box.y1 - CAPTION_INSET, bounds.y1), False
+    else:  # frame: on the ground under the frame
+        right = min(layout.outer.x1, bounds.x1)
+        edge, below = layout.reach.y1 + theme.image.frame_margin, True
+    text, sprite = _fit(text, right - bounds.x0, theme)
+    ink = sprite.ink
+    x = round(right - ink.x1)
+    y = round(edge - ink.y0) if below else round(edge - ink.y1)
+    box = Box(x + ink.x0, y + ink.y0, x + ink.x1, y + ink.y1)
+    return CaptionLayout(text, box, sprite, (x, y))
+
+
+def draw_image_caption(img: Image.Image, layout: CaptionLayout, theme: Theme) -> None:
+    """The backing, then the italic caption, at ``layout``."""
+    spec, sprite = theme.image, layout.sprite
+    if sprite.shadow is not None:
+        backing = Image.new("RGB", sprite.shadow.size, theme.palette[spec.caption_shadow])
+        img.paste(backing, layout.origin, sprite.shadow)
+    glyphs = Image.new("RGB", sprite.text.size, theme.palette[spec.caption_color])
+    img.paste(glyphs, layout.origin, sprite.text)
 
 
 def draw_slide_image_caption(img: Image.Image, slide: Slide, theme: Theme) -> None:
-    """The slide's image caption, if it has one, at the corner of its image box."""
-    from history_shorts.scene.image import image_box  # scene imports compose imports chrome
-
-    text = caption_text(slide, theme)
-    if text:
-        draw_image_caption(img, text, image_box(slide_images(slide)[0], theme.image), theme)
+    """The slide's image caption, if it has one (``caption_layout``)."""
+    layout = caption_layout(slide, theme)
+    if layout is not None:
+        draw_image_caption(img, layout, theme)

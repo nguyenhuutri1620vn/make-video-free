@@ -20,7 +20,7 @@ from history_shorts import cues
 from history_shorts.compose import EggshellCache, SlideContext
 from history_shorts.config import LivingSpec, Script, Theme
 from history_shorts.image_config import slide_images
-from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
+from history_shorts.layout import CANVAS_H, CANVAS_W, visual_point
 from history_shorts.living.depth import scene_layers
 from history_shorts.living.planes import LivingStack, build_stack
 from history_shorts.living.types import (
@@ -133,9 +133,8 @@ def _focus(slide: Slide) -> tuple[float, float] | None:
     images = slide_images(slide)
     if not images:
         return None
-    u, v = images[0].focus
-    box = REGIONS["visual"]
-    return (box.x0 + u * box.width) / CANVAS_W, (box.y0 + v * box.height) / CANVAS_H
+    x, y = visual_point(*images[0].focus)
+    return x / CANVAS_W, y / CANVAS_H
 
 
 def render_living(

@@ -15,9 +15,10 @@ from history_shorts.compose import SlideContext, render_slide
 from history_shorts.config import ImageSpec, Theme, load_script, load_theme
 from history_shorts.image_load import load_image
 from history_shorts.layout import REGIONS
+from history_shorts.primitives import Box
 from history_shorts.render import scene_expander
 from history_shorts.scene import LAYER_DRAWERS, image
-from history_shorts.scene_config import ImagePlaneLayer
+from history_shorts.scene_config import ImagePlaneLayer, LayerScene
 
 VISUAL = REGIONS["visual"]
 Pixels = npt.NDArray[np.int16]
@@ -63,7 +64,12 @@ def test_theme_image_defaults(theme: Theme) -> None:
     assert theme.image == ImageSpec()
     spec = theme.image
     assert (spec.label, spec.caption_size, spec.caption_color) == ("Ảnh minh hoạ", 22, "gold_lt")
-    assert (spec.caption_alpha, spec.frame_margin, spec.frame_width) == (0.85, 60, 6)
+    assert (spec.caption_alpha, spec.frame_margin, spec.frame_width) == (0.85, 16, 6)
+    assert (spec.caption_shadow, spec.caption_shadow_alpha, spec.caption_shadow_px) == (
+        "shadow",
+        0.8,
+        3,
+    )
     assert (spec.frame_gap, spec.frame_color, spec.feather_px) == (8, "gold", 28)
 
 
@@ -75,6 +81,11 @@ def test_theme_image_override_and_palette_check(tmp_theme: Any) -> None:
     with pytest.raises(ValidationFailed) as exc:
         load_theme(tmp_theme(extra={"image": {"frame_color": "nope"}}))
     assert any(i.path == "image.frame_color" for i in exc.value.issues.items)
+    spec = load_theme(tmp_theme(extra={"image": {"caption_shadow_px": 0}}))[0].image
+    assert (spec.caption_shadow_px, spec.caption_shadow) == (0, "shadow")
+    with pytest.raises(ValidationFailed) as exc:
+        load_theme(tmp_theme(extra={"image": {"caption_shadow": "nope"}}))
+    assert any(i.path == "image.caption_shadow" for i in exc.value.issues.items)
 
 
 def test_fill_covers_visual_region(tmp_path: Path, theme: Theme) -> None:
@@ -102,7 +113,7 @@ def test_fill_focus_moves_crop(
 
 def test_fill_feathers_top_and_bottom(tmp_path: Path, theme: Theme) -> None:
     Image.new("RGB", (1200, 1000), (200, 40, 40)).save(tmp_path / "a.png")
-    rgba, box = image.plane_rgba(_plane(tmp_path / "a.png"), theme.image)
+    rgba, box = image.plane_rgba(_plane(tmp_path / "a.png"), theme)
     assert box == VISUAL
     feather = theme.image.feather_px
     alpha = rgba[..., 3]
@@ -115,7 +126,7 @@ def test_fill_feathers_top_and_bottom(tmp_path: Path, theme: Theme) -> None:
 def test_frame_contains_photo_inside_gold_frame(tmp_path: Path, theme: Theme) -> None:
     Image.new("RGB", (1600, 900), (120, 90, 60)).save(tmp_path / "a.png")
     spec = theme.image
-    box = image.image_box(_plane(tmp_path / "a.png", fit="frame"), spec)
+    box = image.image_box(_plane(tmp_path / "a.png", fit="frame"), theme)
     m = spec.frame_margin
     inner = type(VISUAL)(VISUAL.x0 + m, VISUAL.y0 + m, VISUAL.x1 - m, VISUAL.y1 - m)
     assert box.inside(inner)
@@ -181,3 +192,119 @@ def test_large_image_downscaled_once(tmp_path: Path) -> None:
     assert max(first.shape[:2]) == 2400
     assert first.shape[:2] == (1600, 2400)
     assert load_image(path) is first
+
+
+def test_sixteen_bit_gray_is_scaled_to_eight_bits(tmp_path: Path) -> None:
+    path = tmp_path / "g16.png"
+    Image.fromarray(np.full((48, 64), 32768, dtype=np.uint16)).save(path)
+    with Image.open(path) as opened:
+        assert opened.mode.startswith("I")  # Pillow reads a 16-bit gray PNG as I;16 or I
+    arr = load_image(path)
+    assert abs(float(arr[..., 0].mean()) - 0.5) < 0.01, float(arr[..., 0].mean())
+    assert float(arr[..., 3].min()) == 1.0
+
+
+def test_truncated_image_named_at_render(tmp_path: Path) -> None:
+    from history_shorts.errors import HistoryShortsError
+    from history_shorts.image_load import load_source
+
+    path = tmp_path / "cut.png"
+    rng = np.random.default_rng(1)
+    Image.fromarray(rng.integers(0, 255, (300, 400, 3), dtype=np.uint8)).save(path)
+    path.write_bytes(path.read_bytes()[:4000])
+    with pytest.raises(HistoryShortsError) as exc:
+        load_source(path)
+    assert str(path) in str(exc.value)
+    assert "cannot read image" in str(exc.value)
+
+
+# --- framed photo clears the chrome frame, also under its plane's motion (final review) ---
+
+
+def _inner_frame() -> Box:
+    from history_shorts import chrome
+
+    inset = chrome.FRAME_INNER_INSET + chrome.FRAME_INNER_WIDTH / 2
+    return Box(inset, inset, 1080 - inset, 1920 - inset)
+
+
+@pytest.mark.parametrize("size", [(1600, 900), (900, 1600), (1200, 900), (1000, 1000)])
+@pytest.mark.parametrize("living", [False, True])
+@pytest.mark.parametrize("depth", ["far", "mid", "near"])
+@pytest.mark.parametrize("focus", [(0.5, 0.5), (0.0, 0.0), (1.0, 1.0)])
+def test_frame_layout_clears_chrome_frame(
+    tmp_path: Path,
+    theme: Theme,
+    size: tuple[int, int],
+    living: bool,
+    depth: Any,
+    focus: tuple[float, float],
+) -> None:
+    Image.new("RGB", size, (120, 90, 60)).save(tmp_path / "a.png")
+    layer = ImagePlaneLayer(tmp_path / "a.png", "photo", "frame", focus, depth, True, "", living)
+    layout = image.frame_layout(layer, theme)
+    margin = theme.image.frame_margin
+    inner = _inner_frame()
+    allowed = Box(
+        max(inner.x0, VISUAL.x0) + margin,
+        VISUAL.y0 + margin,
+        min(inner.x1, VISUAL.x1) - margin,
+        VISUAL.y1 - margin,
+    )
+    assert layout.box.inside(layout.outer) and layout.outer.inside(layout.reach)
+    assert layout.reach.inside(allowed), (layout.reach, allowed)
+    assert abs(layout.box.height - layout.box.width * size[1] / size[0]) <= 1
+    if not living:
+        assert layout.reach == layout.outer  # a still slide does not move its planes
+    else:
+        travel = theme.living.travel_px[depth] + theme.living.shake_px
+        assert layout.reach.x0 <= layout.outer.x0 - travel
+        assert layout.reach.y1 >= layout.outer.y1 + travel
+
+
+def test_resolved_image_knows_living(tmp_path: Path) -> None:
+    Image.new("RGB", (1200, 900), (1, 2, 3)).save(tmp_path / "a.png")
+    for living in (False, True):
+        data = {
+            "schema_version": "2.5",
+            "title": "T",
+            "sources": ["N"],
+            "slides": [{"title": "A", "living": living, "scene": {"layers": [_layer("a.png")]}}],
+        }
+        path = tmp_path / "script.json"
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        script, _ = load_script(path)
+        scene = script.slides[0].scene
+        assert isinstance(scene, LayerScene)
+        (plane,) = scene.layers
+        assert isinstance(plane, ImagePlaneLayer) and plane.living is living
+
+
+# --- sheen skips photos (controller ruling): tone and grain stay ---------------------------
+
+
+def _no_sheen(theme: Theme) -> Theme:
+    from dataclasses import replace
+
+    sheen = replace(theme.textures.sheen, strength=0.0)
+    return replace(theme, textures=replace(theme.textures, sheen=sheen))
+
+
+@pytest.mark.parametrize("fit", ["fill", "frame"])
+def test_sheen_skips_photo_but_not_illustration(tmp_path: Path, theme: Theme, fit: str) -> None:
+    Image.new("RGB", (1200, 900), (90, 110, 130)).save(tmp_path / "a.png")
+    sheen = theme.textures.sheen
+    x, y = round(sheen.x), round(sheen.y)  # the sheen's brightest point, inside the picture
+    photo = {"type": "image", "file": "a.png", "kind": "photo", "credit": "Ảnh: X", "fit": fit}
+    lit = _render(tmp_path, photo, theme)
+    dark = _render(tmp_path, photo, _no_sheen(theme))
+    box = image.image_box(_plane(tmp_path / "a.png", fit=fit), theme)
+    assert box.x0 < x < box.x1 and box.y0 < y < box.y1
+    assert int(np.abs(lit[y, x] - dark[y, x]).max()) <= 1, (lit[y, x], dark[y, x])
+    # outside the photo the ground keeps its sheen
+    gx, gy = x, int(VISUAL.y1) + 12  # the ground just under the visual region
+    assert int((lit[gy, gx] - dark[gy, gx]).max()) >= 2, (lit[gy, gx], dark[gy, gx])
+    drawn = {**_layer("a.png"), "fit": fit}
+    lit = _render(tmp_path, drawn, theme)
+    dark = _render(tmp_path, drawn, _no_sheen(theme))
+    assert int((lit[y, x] - dark[y, x]).max()) >= 10, (lit[y, x], dark[y, x])
