@@ -249,6 +249,18 @@ Extra layer types from `docs/visual_backlog.md`, usable in any `{"layers": [...]
 - `turtle`: `{"type": "turtle", "x": 380, "y": 1020, "scale": 1.2, "facing": 1, "claw": true}`: the golden turtle of the legend on the water, head raised, ripple rings, and (unless `claw` is false) the claw floating in a halo above it.
 - `excavation`: `{"type": "excavation", "x": 540, "y": 1090, "scale": 1.0, "mode": "site"}`: `site` is a grid of trenches with pegs and string in perspective (900 units wide, 260 deep; pair it with `temple`); `trench` is a section through the find layers: soil strata, a black ash band with charcoal, a half-cut clay furnace base and stone mould pieces.
 
+### Images and connected slides (v2.5, M13)
+
+With `"schema_version": "2.5"` a scene may hold your own picture files (the renderer makes none and fetches none):
+
+```json
+{ "type": "image", "file": "images/s1.jpg", "kind": "photo", "credit": "Nguồn: Wikimedia Commons" }
+{ "type": "image", "file": "images/s2.png", "kind": "illustration", "fit": "fill", "focus": [0.4, 0.5],
+  "planes": { "far": "images/s2_far.png", "mid": "images/s2_mid.png", "near": "images/s2_near.png" } }
+```
+
+Every path (`file` and each `planes` file) is relative to the script folder. A photo needs a `credit` (at most 80 characters, optional for an illustration), sits in a gold frame by default with its credit under the frame, and gets no sheen; an illustration fills the scene, is always captioned "Ảnh minh hoạ" (followed by " · credit" when it has one) and cannot be on a `claim` slide. Living slides move `planes` by depth. New: motions `continue`, `push_in`; transitions `zoomthrough`, `depthfade`; particles `mist`, `smoke`, `rain`, `light_rays` (or an array of two). Details: spec A.8.
+
 ### Sources workflow
 
 Every example lists `sources` and marks each factual slide with `"claim": true` and a `source` index. `validate` warns about a missing `sources` list and about a claim without a `source`; `render` prints a numbered `Sources:` block, ready to paste into a caption (a typed source reads `[2] (journal) ...`), and stores the same list in the report. Folk-record claims are worded as such ("theo thần tích", "theo truyền thuyết"). Never invent a fact, date, name or quote: where a citation is still needed, write a placeholder such as `[CẦN NGUỒN] ...` in `sources` and the owner supplies the document.

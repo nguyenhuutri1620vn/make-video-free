@@ -74,12 +74,12 @@ The prototype code that produced them lives in `docs/reference/prototype/`. It i
 
 | ID   | Constraint                                                                                                                         |
 |------|------------------------------------------------------------------------------------------------------------------------------------|
-| C-01 | **No AI.** No LLM, image generation, TTS, ASR, or ML model, local or remote.                                                       |
-| C-02 | **No network access at runtime.**                                                                                                  |
+| C-01 | **No AI in the renderer.** `history_shorts/` runs no LLM, image generation, TTS, ASR, or ML model, local or remote. Image files made elsewhere (by the owner's tools) may be passed in as script files and rendered (A.8). |
+| C-02 | **No network access at runtime** of the renderer (`history_shorts/`). Tools around it fetch files; the renderer only reads local ones. |
 | C-03 | **Runtime dependencies are exactly:** Python ≥ 3.10, `pycairo`, `numpy`, `scipy`, `Pillow`, and the system `ffmpeg`/`ffprobe` binaries. Dev: `pytest`, `ruff`, `mypy`, `pytest-cov` (owner-approved 2026-11-08). Anything else needs owner approval. |
 | C-04 | **No MoviePy, OpenCV, scikit-image, or browser-based renderers.** FFmpeg is called via `subprocess` with argument lists.          |
 | C-05 | **Cross-platform:** Windows 10+, macOS 12+, Ubuntu 22.04+.                                                                         |
-| C-06 | **Copyright-safe:** all built-in visuals are original procedural drawings. Bundled fonts are OFL-licensed. No bundled third-party art, photos, maps, textures, or music. |
+| C-06 | **Copyright-safe:** all built-in visuals are original procedural drawings. Bundled fonts are OFL-licensed. No bundled third-party art, photos, maps, textures, or music. Image files a script points to are the owner's, not repo assets; the repo bundles none. |
 | C-07 | **No hardcoded style values in rendering code.** Colours, fonts, sizes, timings, and texture parameters come from the theme; geometry comes from named constants or the scene file. |
 | C-08 | **No crackle or random dark line overlays.** Surface finish is limited to sheen and fine grain (§8.5).                            |
 
@@ -293,6 +293,7 @@ All coordinates are canvas pixels on 1080×1920 unless stated otherwise.
 | `hull_dk`             | [40, 20, 12]    | `black`        | boat hull bottom                 |
 | `leaf_dk`             | [24, 40, 34]    | `jade`         | lotus leaf                       |
 | `petal_tip`           | [240, 170, 150] | `pink`         | lotus petal tip                  |
+| `gray_lt`             | [176, 172, 164] | `brown_lt`     | smoke particles (2.5)            |
 
 **Default theme `themes/son_mai/theme.json`** (values from the approved prototype):
 
@@ -311,7 +312,8 @@ All coordinates are canvas pixels on 1080×1920 unless stated otherwise.
     "egg_tone": [226, 212, 184], "egg_gap": [58, 30, 20], "sheen": [255, 210, 160],
     "shadow": [10, 4, 2], "deep_warm": [70, 20, 12], "mountain_base": [60, 14, 10],
     "peak_base": [44, 11, 8], "river_top": [40, 12, 8], "hull_dk": [40, 20, 12],
-    "leaf_dk": [24, 40, 34], "petal_tip": [240, 170, 150]
+    "leaf_dk": [24, 40, 34], "petal_tip": [240, 170, 150],
+    "gray_lt": [176, 172, 164]
   },
   "fonts": {
     "title": "fonts/LiberationSerif-Bold.ttf",
@@ -368,6 +370,7 @@ All coordinates are canvas pixels on 1080×1920 unless stated otherwise.
 | `ground`     | `y`, `height`                                                                           | flat + strokes |
 | `characters` | `formation` or explicit `items: [{role, x, baseline, height, facing, ...overrides}]`; `baseline` (default 1100) | — |
 | `boat`       | `x`, `y`, `scale`, `crew: [Character]`                                                  | —              |
+| `image`      | `file`, `kind` (`photo` \| `illustration`), `fit`, `focus`, `planes`, `credit` (2.5, A.8) | the file's own |
 | `birds`      | `items: [{x, y, scale}]`                                                                | —              |
 | `lotus`      | `x`, `y`, `scale`                                                                       | —              |
 | `drum`       | `x`, `y`, `r`; optional `birds` (0–16, default 8), `tile`, `worn` — bronze-drum face: star, ring bands, flying birds (backlog #1) | gold leaf |
@@ -888,7 +891,7 @@ M7 deliverables: `script.json` 2.1 fields, `export-narration`, audio manifest lo
 | Field | Where | Default | Notes |
 |-------|-------|---------|-------|
 | `living` | slide | `false` | The scene is split into planes (far, mid, near) that move at different speeds under the slide's `motion`; frame, seal, tag and text stay fixed. Ambient motion: clouds and birds drift, river ripples, boats bob, lotus sways, lanterns float and flicker, sun/moon glow pulses. `motion: none` drifts very slightly. |
-| `particles` | slide | `none` | `petals`, `dust`, `embers`: a few light particles in the visual region, on living slides only. |
+| `particles` | slide | `none` | `petals`, `dust`, `embers`: a few light particles in the visual region, on living slides only. Schema 2.5 adds `mist`, `smoke`, `rain`, `light_rays`, and accepts an array of up to two distinct names (e.g. `["mist", "embers"]`); each is drawn as its own looping sprite. |
 | `auto_sfx` | slide | `true` | A `whoosh` is added under a `slideleft`, `slideright`, `slideup`, `wipeleft`, `wiperight` or `circleopen` transition into this slide, panned with it, at theme `sfx.auto_whoosh_db`. |
 | `sfx[].sound` | cue | — | Instead of `file`: `gong`, `drum`, `bell`, `whoosh`, `wind`, `water`, synthesized in code (numpy/scipy, no AI, no download). Exactly one of `file` and `sound`. |
 | `sfx[].duration` | cue | — | Required for `wind` and `water` (0.5–14 s, must end within the slide); optional for `whoosh`; rejected for the others. |
@@ -897,7 +900,7 @@ M7 deliverables: `script.json` 2.1 fields, `export-narration`, audio manifest lo
 
 #### A.4.2 Theme additions (all optional)
 
-`living`: `travel_px` per plane (far 30, mid 60, near 90), `zoom_factor` (0.35, 0.7, 1.0), `idle_drift` 0.15, `prescale` 2, `loop_seconds` 2.0, `shake_px` 6, `shake_seconds` 0.4, `cloud_drift_px_s` 6, `bird_drift_px_s` 18, `bob_px` 5, `roll_deg` 1.2, `sway_deg` 1.0, `ripple_px` 2, `flicker` 0.06, `glow_pulse` 0.03, `particle_count` 14, `particle_colors` (`petals` pink, `dust` gold_lt, `embers` vermilion; palette keys).
+`living`: `travel_px` per plane (far 30, mid 60, near 90), `zoom_factor` (0.35, 0.7, 1.0), `idle_drift` 0.15, `prescale` 2, `loop_seconds` 2.0, `shake_px` 6, `shake_seconds` 0.4, `cloud_drift_px_s` 6, `bird_drift_px_s` 18, `bob_px` 5, `roll_deg` 1.2, `sway_deg` 1.0, `ripple_px` 2, `flicker` 0.06, `glow_pulse` 0.03, `particle_count` 14, `particle_colors` (`petals` pink, `dust` gold_lt, `embers` vermilion, `mist` egg, `smoke` gray_lt, `rain` egg, `light_rays` gold_lt; palette keys).
 `sfx`: `sample_rate` 48000 (or 44100), `auto_whoosh_db` −14, `reverb_wet` 0.25, `reverb_seconds` 2.2, `jitter` 0.03.
 
 #### A.4.3 Rendering
@@ -1009,6 +1012,91 @@ On a 2.3 living slide, without any new field: furnace flames flicker, temple inc
 | AC-48 | All actions run on all four roles; no cracks at elbows, waist or cape. |
 | AC-49 | The face and features of all male roles are pixel-identical. |
 | AC-50 | Themes without the new palette keys still load. |
+
+**A.8 Images and connected slides.** Milestone M13, owner-approved 2026-11-25 (design: `clip-publisher/docs/superpowers/specs/2026-11-25-scene-images-living-design.md` §5.2). New fields need `schema_version` `"2.5"`; a 2.0–2.4 script renders exactly as before (command tests and snapshots). The renderer runs no model and fetches nothing: photos and AI illustrations are files produced elsewhere and named by the script (C-01, C-02, C-06).
+
+#### A.8.1 The `image` layer
+
+| Field | Required | Notes |
+|-------|----------|-------|
+| `file` | yes | PNG or JPEG, relative to the script folder. Must exist and decode (validation decodes it, at reduced size for JPEG, so a truncated file is an error there and not at render time); a short side under 768 px is a warning. 16-bit gray PNGs are scaled to 8 bits. |
+| `kind` | yes | `photo` (a real picture) or `illustration` (an AI image). |
+| `fit` | no | `fill` (default for `illustration`): covers the visual region inside the gold frame, centre-cropped on `focus`, faded at its top and bottom edge (theme `image.feather_px`). `frame` (default for `photo`): the whole picture inside a lacquer "artefact" frame (two gold lines) on the lacquer ground; see "Framed layout" below. |
+| `focus` | no | `[u, v]`, 0–1 each, default `[0.5, 0.5]`: crop centre, and the point `push_in` moves toward. |
+| `planes` | no | `{ "far", "mid", "near" }`: three PNG files of the same pixel size as `file` (RGBA cut-outs made elsewhere), each path relative to the script folder like `file`. Only with `fit: fill`; not together with `plane`. Without it the whole image is one plane (`mid`, or the layer's `plane`). Each file is checked like `file`. |
+| `credit` | photo: yes; illustration: no | Source line in the caption, at most 80 characters. Leading and trailing spaces are dropped first, so a blank credit counts as missing. |
+
+- An illustration's caption is always the theme label (`image.label`, default "Ảnh minh hoạ"), followed by " · " and its `credit` when one is given; a script cannot switch the label off. A photo's caption is its `credit`.
+- A slide with `claim: true` and an `illustration` layer is an error: an AI picture is never evidence.
+- Photos keep the theme's fine grain like every drawn layer and slide `tone` applies to both kinds, but the warm sheen (theme `textures.sheen`) is left out where a photo covers the canvas (`fill` or `frame`): a photo is a record, not a painted surface. Illustrations and drawn layers keep the sheen. On a living slide the fixed sheen plane is masked only where the photo covers the canvas in every frame (its coverage eroded by its plane's largest camera move), so the ground a moving photo uncovers keeps its sheen; the photo's outer strip keeps a faint sheen there, the only place the first frame differs from the still slide.
+- `image` layers mix with drawn layers in listed order (a `birds` or `lanterns` layer after an `image` is drawn over it).
+- The caption is drawn in the chrome, so it stays still on living slides. Its ink, a soft dark backing included (theme `image.caption_shadow*`), stays inside the safe zone (x 80–930, clear of the Shorts buttons) and inside the chrome's inner frame line, 12 px from each. On a `fill` picture it sits 12 px inside the bottom-right corner (moved left to the safe zone); under a `frame` it sits on the lacquer ground below the frame's outer line, right-aligned with it, and below wherever the plane's motion can carry that line. A caption too wide for the safe zone is shortened with "…".
+- Framed layout: the picture and its two lines fit inside the visual region and the chrome's inner frame line, less `image.frame_margin`, with room for the caption below. On a living slide the box also leaves room for its plane's largest camera move (A.4 travel plus hit shake for pans, `zoom_in`/`zoom_out` about the centre, `push_in` about `focus`), so the frame never crosses the chrome frame or leaves the visual region; the same picture is therefore a little smaller on a living slide than on a still one.
+- On a living slide the planes move by depth under the slide's `motion` (the same far/mid/near travel and zoom as A.4); a layer without `planes` moves as one plane.
+
+#### A.8.2 Theme block `image` (optional; defaults shown)
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `label` | `"Ảnh minh hoạ"` | Caption of an illustration. |
+| `caption_size` | 22 | Caption font size, px (8–96). |
+| `caption_color`, `caption_alpha` | `gold_lt`, 0.85 | Palette key and opacity of the caption. |
+| `caption_shadow`, `caption_shadow_alpha`, `caption_shadow_px` | `shadow`, 0.8, 3 | Palette key, opacity and spread (px, 0–12; 0 turns it off) of the soft dark backing behind the caption, for legibility on bright pictures. |
+| `frame_margin` | 16 | Clearance, px, between a framed image's outer line (wherever its plane moves) and the chrome's inner frame line, the visual region's edges and the caption. |
+| `frame_width`, `frame_gap` | 6, 8 | Outer frame line (the inner one is a third of it) and the gap between the two lines, px. |
+| `frame_color` | `gold` | Palette key of the frame lines. |
+| `feather_px` | 28 | Fade of a `fill` image at the top and bottom of the visual region, px. |
+
+#### A.8.3 Connected camera
+
+| `motion` | Needs | Behaviour |
+|----------|-------|-----------|
+| `continue` | `living: true`; a moving, living previous slide | Keeps the previous slide's resolved motion (so a chain keeps one direction). The previous slide does not ease out and this one does not ease in at the join, so the camera does not stop between them. |
+| `push_in` | `living: true` | Moves in toward the first image layer's `focus` (the centre if none), twice the `zoom_in` step, near planes faster than far ones. |
+
+Easing is `in` = `t*t*(2-t)`, `out` = `t*(1+t-t*t)`, `none` = `t` and `both` = (1−cos(πt))/2 (the old curve, used whenever nothing continues). The `in` curve ends at linear speed and the `out` curve starts at it, so two chained slides meet at the same camera speed; a slide that both continues and is continued is linear.
+
+#### A.8.4 Transitions
+
+| `transition` | Behaviour |
+|--------------|-----------|
+| `zoomthrough` | `xfade` `zoomin`: the picture rushes toward the centre into the next slide. An automatic whoosh, panned to the centre, is added like A.4 (`auto_sfx`). |
+| `depthfade` | `xfade` `dissolve`; and in the incoming living clip the `mid` then `near` planes fade in staggered during the overlap (`far` is there at once). On a still slide it warns ("needs living: true") and is a plain dissolve. |
+
+Both use the overlap of A.2.3; every slide is still encoded alone.
+
+#### A.8.5 Particles
+
+`particles` takes `mist` (drifting bands), `smoke` (slow rising wisps), `rain` (streaks) and `light_rays` (slowly sweeping beams) besides `petals`, `dust` and `embers`, or an array of up to two distinct names, e.g. `["mist", "embers"]`. Living slides only; each is a looping sprite, deterministic from the seed. Default colours (theme `living.particle_colors`): `mist` and `rain` `egg`, `smoke` `gray_lt`, `light_rays` `gold_lt`. `gray_lt` is a new optional palette key (fallback `brown_lt`; `son_mai`: [176, 172, 164]).
+
+#### A.8.6 Validation
+
+| Case | Result |
+|------|--------|
+| 2.5 field under an older `schema_version` (`image` layer, `continue`, `push_in`, `zoomthrough`, `depthfade`, a new particle name or an array) | Error naming the version. |
+| Image file (`file` or a `planes` file) missing, unreadable or truncated | Error with the resolved path (`not a readable image: …`). A file that still fails at render time stops it with `cannot read image <path>: …`. |
+| `planes` size differs from `file` | Error with both sizes. |
+| `credit` missing or blank on a photo, or over 80 characters | Error. |
+| `fit: frame` with `planes`; both `plane` and `planes` | Error. |
+| `illustration` on a slide with `claim: true` | Error. |
+| `continue` or `push_in` without `living: true` | Error. |
+| `continue` on the first slide, or after a `none` slide | Error. |
+| `continue` after a slide without `living: true` (`continue needs a living previous slide`) | Error. |
+| `depthfade` into a still slide | Warning. |
+| Short side under 768 px | Warning. |
+
+#### A.8.7 Acceptance (M13)
+
+AC-40…AC-50 are taken by A.6 and A.7, so M13 starts at AC-51.
+
+| ID | Criterion | Tests |
+|----|-----------|-------|
+| AC-51 | The `image` layer contract and its validation (A.8.1, A.8.6): kinds, fit defaults, `focus`, `planes` sizes, credit, claim rule, schema gate. | `tests/test_image_config.py` |
+| AC-52 | `fill` and `frame` draw correctly (crop on `focus`, feather at top and bottom, frame lines, three planes composite to the flat image); theme `image` defaults and overrides. | `tests/test_image_layer.py` |
+| AC-53 | The caption is drawn in the chrome: a photo's credit, the theme label on an illustration, none otherwise, still on living slides; inside the safe zone and the chrome's inner frame (shortened when too long), under a frame, with a dark backing. | `tests/test_image_caption.py` |
+| AC-54 | Living slides move image planes by depth; a first frame matches the still; a single image is one `mid` plane; a framed photo stays inside the chrome's inner frame under every motion; the sheen skips photos. | `tests/test_living_image.py`, `tests/test_image_layer.py`, `tests/test_image_config.py` |
+| AC-55 | `continue` and `push_in`: resolved motions, chained easing meets at equal speed, validation rules, `push_in` holds the focus point. | `tests/test_motion_continue.py` |
+| AC-56 | `zoomthrough` and `depthfade` (xfade names, automatic centred whoosh, staggered planes, warning on still), and the four new particles with pairs and their colours. | `tests/test_transitions_m13.py`, `tests/test_particles_m13.py`, `tests/test_config_theme.py` |
 
 ---
 

@@ -99,6 +99,7 @@ def test_steps_order_is_fr21() -> None:
         "tag",
         "title",
         "subtitle",
+        "caption",
         "progress_bar",
         "footer",
     )

@@ -185,17 +185,30 @@ def sheen_field(h: int, w: int, palette: Palette, sheen: SheenSpec) -> FloatImag
     return np.asarray(glow, dtype=np.float32)
 
 
+def unlit(glow: FloatImage, bare: FloatMask | None) -> FloatImage:
+    """``glow`` without its share over ``bare`` (unchanged when ``bare`` is None)."""
+    if bare is None:
+        return glow
+    return np.asarray(glow * (1 - bare)[..., None], dtype=np.float32)
+
+
 def grain_field(h: int, w: int, rng: Generator, grain: float) -> FloatMask:
     """The multiplicative grain factor of ``finish``: 1 ± ``grain``."""
     return np.asarray(1 + grain * noise(h, w, FINISH_GRAIN_SIGMA, rng), dtype=np.float32)
 
 
 def finish(
-    img: FloatImage, rng: Generator, palette: Palette, sheen: SheenSpec, grain: float
+    img: FloatImage,
+    rng: Generator,
+    palette: Palette,
+    sheen: SheenSpec,
+    grain: float,
+    bare: FloatMask | None = None,
 ) -> FloatImage:
-    """Warm radial sheen (added) and very fine grain (multiplied); nothing else."""
+    """Warm radial sheen (added) and very fine grain (multiplied); nothing else. The sheen
+    is left out by ``bare`` (0-1, e.g. a photo's coverage), the grain is not."""
     h, w = img.shape[:2]
-    out = img + sheen_field(h, w, palette, sheen)
+    out = img + unlit(sheen_field(h, w, palette, sheen), bare)
     out *= grain_field(h, w, rng, grain)[..., None]
     return np.asarray(np.clip(out, 0, 1), dtype=np.float32)
 

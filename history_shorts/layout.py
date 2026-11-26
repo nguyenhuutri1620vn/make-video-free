@@ -26,6 +26,14 @@ REGIONS: Final[Mapping[str, Box]] = MappingProxyType(
     }
 )
 
+
+def visual_point(u: float, v: float) -> tuple[float, float]:
+    """The canvas point (px) at fractions ``u``, ``v`` of the visual region (an image's
+    ``focus``, which ``push_in`` zooms toward)."""
+    box = REGIONS["visual"]
+    return box.x0 + u * box.width, box.y0 + v * box.height
+
+
 TITLE_TOP_ONE_LINE: Final = 1215
 TITLE_TOP_TWO_LINES: Final = 1190
 TITLE_STEP_RATIO: Final = 102 / 92

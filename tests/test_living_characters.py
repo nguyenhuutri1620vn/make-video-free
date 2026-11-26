@@ -70,7 +70,7 @@ def test_characters_breathe_and_loop(flat_base: Callable[[], Any], ctx: Any) -> 
 
 def _template_stack(theme: Any, redraw: bool) -> Any:
     script = load_script(REPO / "tests" / "data" / "living_script.json")[0]
-    slide = dataclasses.replace(script.slides[1], particles="none")
+    slide = dataclasses.replace(script.slides[1], particles=())
     script = dataclasses.replace(script, slides=(script.slides[0], slide))
     style, draw = scene_expander(slide, theme)
     ctx = SlideContext(script, theme, 1, style, draw, False, None)

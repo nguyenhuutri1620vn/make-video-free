@@ -30,6 +30,7 @@ from history_shorts.compose import (
     GROUND_LAYER,
     DrawContext,
     SlideContext,
+    photo_cover,
     rng_for,
 )
 from history_shorts.config import LivingSpec, Theme, ToneSpec
@@ -54,7 +55,7 @@ from history_shorts.scene_config import (
     SunLayer,
 )
 from history_shorts.text import draw_text, plan_text
-from history_shorts.textures import grain_field, lacquer_ground, sheen_field, tone_grade
+from history_shorts.textures import grain_field, lacquer_ground, sheen_field, tone_grade, unlit
 
 TEXT_FONTS: Final = ("title", "subtitle")
 EDGE_SLACK: Final = 2  # px beyond travel + shake that an edge sprite is extended
@@ -355,12 +356,13 @@ def _scene_planes(
         rgba = matte(partial(draw_indexed, pairs=pairs, dctx=dctx), CANVAS_H, CANVAS_W)
         planes.append(ScenePlane(depth, fin.plane(rgba), tuple(indices)))
     slide = ctx.script.slides[ctx.slide_index]
-    if animated and slide.particles != "none":
-        rng = rng_for(ctx.style.seed, ctx.slide_index, PARTICLE_KEY)
+    if animated:
         spec, palette = ctx.theme.living, ctx.theme.palette
-        planes.append(
-            particle_sprite(slide.particles, spec, palette, rng, animator.frames, REGIONS["visual"])
-        )
+        for n, kind in enumerate(slide.particles):
+            rng = rng_for(ctx.style.seed, ctx.slide_index, PARTICLE_KEY + n)
+            planes.append(
+                particle_sprite(kind, spec, palette, rng, animator.frames, REGIONS["visual"])
+            )
     return planes
 
 
@@ -390,6 +392,7 @@ def _chrome_plane(ctx: SlideContext, text_in: bool) -> FloatRGBA:
             for font in TEXT_FONTS:
                 lines = tuple(ln for ln in plan.lines if ln.font_key == font)
                 draw_text(image, replace(plan, lines=lines), theme)
+        chrome.draw_slide_image_caption(image, slide, theme)
         if theme.chrome.progress_bar:
             chrome.draw_progress_bar(image, theme, ctx.slide_index, len(ctx.script.slides))
         if theme.chrome.footer.enabled:
@@ -404,6 +407,7 @@ def _top_planes(ctx: SlideContext, fin: _Finish) -> TopPlanes:
         _canvas_rgba(lambda cv: chrome.draw_waves(cv, theme.palette, theme.chrome.waves))
     )
     glow = sheen_field(CANVAS_H, CANVAS_W, theme.palette, ctx.style.sheen)
+    glow = unlit(glow, photo_cover(ctx, moving=True))  # eroded: the photo moves under it
     sheen = np.asarray(glow * fin.grain, dtype=np.float32)
     text_in = slide.text_in != "none"
     text = None

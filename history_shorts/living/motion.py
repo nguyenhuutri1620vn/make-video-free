@@ -9,12 +9,17 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from history_shorts.config import LivingSpec
 from history_shorts.layout import CANVAS_H, CANVAS_W
 from history_shorts.living.types import PlaneFile
 from history_shorts.scene_config import Depth
+
+if TYPE_CHECKING:
+    from history_shorts.script_config import Slide
+
+Easing = Literal["both", "in", "out", "none"]
 
 ZOOM_STEP: Final = 0.06  # zoom_in / zoom_out change, as in the still motions (FR-84)
 SHAKE_HZ: Final = {"x": 9.0, "y": 7.0}
@@ -26,15 +31,62 @@ def _f(value: float) -> str:
     return f"{value:.6g}"
 
 
-def eased(frames: int) -> str:
-    """Progress 0 → 1 over ``frames`` output frames, with soft ends."""
-    return f"(1-cos(PI*min(on/{frames},1)))/2"
+def eased(frames: int, easing: Easing = "both") -> str:
+    """Progress 0 → 1 over ``frames`` output frames. ``both`` has soft ends; ``in`` is soft at
+    the start and ends at the linear speed, ``out`` the reverse, ``none`` is linear (``continue``
+    chains: the halves meet at the same speed, so the camera does not slow at a join)."""
+    t = f"min(on/{frames},1)"
+    # Parenthesised as a whole: callers multiply by it and subtract it from 1. The slopes
+    # match at joins: "in" ends at slope 1 like "none" (t), and "out" starts at slope 1.
+    if easing == "in":
+        return f"({t}*{t}*(2-{t}))"
+    if easing == "out":
+        return f"({t}*(1+{t}-{t}*{t}))"
+    if easing == "none":
+        return f"({t})"
+    return f"(1-cos(PI*{t}))/2"
 
 
-def camera(motion: str, depth: Depth, spec: LivingSpec) -> tuple[float, float, float]:
+def resolve_motions(slides: Sequence[Slide]) -> list[tuple[str, Easing]]:
+    """The motion and easing of every slide, ``continue`` resolved to the previous motion.
+
+    A slide eases in at its start unless it continues the previous one, and eases out at its
+    end unless the next slide continues it. Still slides and ``none`` keep ``both`` (unused)."""
+    names: list[str] = []
+    for slide in slides:
+        names.append(names[-1] if slide.motion == "continue" and names else slide.motion)
+    result: list[tuple[str, Easing]] = []
+    for k, slide in enumerate(slides):
+        name = names[k]
+        if not slide.living or name == "none":
+            result.append((name, "both"))
+            continue
+        starts_linear = slide.motion == "continue"
+        ends_linear = k + 1 < len(slides) and slides[k + 1].motion == "continue"
+        if starts_linear and ends_linear:
+            result.append((name, "none"))
+        elif starts_linear:
+            result.append((name, "out"))
+        elif ends_linear:
+            result.append((name, "in"))
+        else:
+            result.append((name, "both"))
+    return result
+
+
+def camera(
+    motion: str,
+    depth: Depth,
+    spec: LivingSpec,
+    focus: tuple[float, float] | None = None,
+) -> tuple[float, float, float]:
     """(dx, dy, dzoom) a plane reaches at the end of the clip: window offset in output px
-    (positive = window moves right/down) and zoom change."""
+    (positive = window moves right/down) and zoom change. ``push_in`` is a zoom_in of twice the
+    step that keeps ``focus`` (canvas fractions; the centre if None) where it is on screen."""
     travel, factor = spec.travel_px[depth], spec.zoom_factor[depth]
+    push = 2 * ZOOM_STEP * factor
+    fx, fy = focus if focus is not None else (0.5, 0.5)
+    hold = 1 - 1 / (1 + push)  # share of the focus' offset from the centre the window covers
     table = {
         "pan_left": (-travel, 0.0, 0.0),
         "pan_right": (travel, 0.0, 0.0),
@@ -42,6 +94,7 @@ def camera(motion: str, depth: Depth, spec: LivingSpec) -> tuple[float, float, f
         "pan_down": (0.0, travel, 0.0),
         "zoom_in": (0.0, 0.0, ZOOM_STEP * factor),
         "zoom_out": (0.0, 0.0, -ZOOM_STEP * factor),
+        "push_in": ((fx - 0.5) * CANVAS_W * hold, (fy - 0.5) * CANVAS_H * hold, push),
         "none": (spec.idle_drift * travel, 0.0, 0.0),
     }
     if motion not in table:
@@ -127,6 +180,16 @@ def _stack(indices: Sequence[int], planes: Sequence[PlaneFile], fps: int, durati
     return ";".join(parts) + f";[{current}]"
 
 
+def _stagger_fade(depth: Depth, stagger: float) -> str:
+    """The alpha fade-in that staggers a depth plane in a ``depthfade`` entrance (M13): the
+    far plane is there at once, the mid plane fades in over the first 60 % of ``stagger`` and
+    the near plane over the last 60 %."""
+    if stagger <= 0 or depth == "far":
+        return ""
+    start = 0.0 if depth == "mid" else 0.4 * stagger
+    return f",fade=t=in:st={_f(start)}:d={_f(0.6 * stagger)}:alpha=1"
+
+
 def group_graph(
     indices: Sequence[int],
     planes: Sequence[PlaneFile],
@@ -136,12 +199,15 @@ def group_graph(
     spec: LivingSpec,
     shakes: tuple[float, ...],
     label: str,
+    easing: Easing = "both",
+    focus: tuple[float, float] | None = None,
+    stagger: float = 0.0,
 ) -> str:
     """One group of planes stacked, then cut as a moving 1080x1920 window into ``[label]``."""
     plane = planes[indices[0]]
     frames = max(round(duration * fps), 1)
-    progress = eased(frames)
-    dx, dy, dzoom = camera(motion, plane.depth, spec)
+    progress = eased(frames, easing)
+    dx, dy, dzoom = camera(motion, plane.depth, spec, focus)
     width = CANVAS_W + 2 * plane.pad[0]
     height = CANVAS_H + 2 * plane.pad[1]
     k = spec.prescale
@@ -154,5 +220,5 @@ def group_graph(
     return (
         f"{_stack(indices, planes, fps, duration)}scale={width * k}:{height * k}:flags=neighbor,"
         f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s={CANVAS_W}x{CANVAS_H}:fps={fps},"
-        f"format={PLANE_FORMAT}[{label}]"
+        f"format={PLANE_FORMAT}{_stagger_fade(plane.depth, stagger)}[{label}]"
     )

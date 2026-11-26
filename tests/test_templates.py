@@ -36,7 +36,7 @@ from history_shorts.errors import Issue
 from history_shorts.scene import LAYER_DRAWERS, boat, clouds, lotus, people, sky, terrain
 from history_shorts.scene.boat import BOAT_CREW_SLOTS, crew_placements
 from history_shorts.scene.templates import TEMPLATES, ExpandedScene, expand
-from history_shorts.scene_config import LAYER_TYPES, LotusLayer
+from history_shorts.scene_config import LAYER_TYPES, ImageLayer, ImagePlaneLayer, LotusLayer
 
 REF_ROLES = ["leader", "leader", "general_alt", "general_alt", "general", "general"]
 BACK_PEAKS = tuple(
@@ -247,7 +247,10 @@ def test_template_registry_covers_template_names() -> None:
 
 
 def test_every_layer_type_has_a_drawer() -> None:
-    assert set(LAYER_DRAWERS) == set(LAYER_TYPES.values())
+    # ``image`` layers are expanded into drawn ``ImagePlaneLayer``s at load time (M13); the
+    # raw ``ImageLayer`` never reaches drawing and has no drawer.
+    assert set(LAYER_DRAWERS) == set(LAYER_TYPES.values()) | {ImagePlaneLayer}
+    assert ImageLayer not in LAYER_DRAWERS
 
 
 def test_every_layer_class_has_its_intended_drawer() -> None:

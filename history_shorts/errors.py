@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 
@@ -65,6 +66,14 @@ class FfmpegMissing(HistoryShortsError):
 
 class FfmpegTooOld(HistoryShortsError):
     exit_code = 4
+
+
+class ImageUnreadable(HistoryShortsError):
+    """An image file (M13) that passed validation but cannot be decoded at render time."""
+
+    def __init__(self, path: Path, reason: object) -> None:
+        self.path = path
+        super().__init__(f"cannot read image {path}: {reason}")
 
 
 class FfmpegFailed(HistoryShortsError):

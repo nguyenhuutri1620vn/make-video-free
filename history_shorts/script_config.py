@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from history_shorts.errors import Issue, Issues
+from history_shorts.image_config import resolve_images, slide_images
 from history_shorts.narration import MAX_NARRATION_CHARS, normalise, pause_problems
 from history_shorts.scene_config import (
     PLANE_KEY,
@@ -33,18 +34,21 @@ NARRATED_SCHEMA_VERSION = "2.1"  # adds slide ``id`` and ``narration`` (spec A.1
 LIVING_SCHEMA_VERSION = "2.2"  # adds living slides and synthesized sound cues (M9)
 ANIMATED_SCHEMA_VERSION = "2.3"  # adds redrawn scene motion and character animation (M10)
 WARRIOR_SCHEMA_VERSION = "2.4"  # adds the warrior kit fields and props (M12)
+IMAGE_SCHEMA_VERSION = "2.5"  # adds the image layer (M13)
 SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = (
     SCRIPT_SCHEMA_VERSION,
     NARRATED_SCHEMA_VERSION,
     LIVING_SCHEMA_VERSION,
     ANIMATED_SCHEMA_VERSION,
     WARRIOR_SCHEMA_VERSION,
+    IMAGE_SCHEMA_VERSION,
 )
 SCHEMA_LEVELS: Mapping[str, int] = {v: n for n, v in enumerate(SUPPORTED_SCHEMA_VERSIONS)}
 NARRATED_LEVEL = 1
 LIVING_LEVEL = 2
 ANIMATED_LEVEL = 3
 WARRIOR_LEVEL = 4
+IMAGE_LEVEL = 5
 SLIDE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
 MAX_TAG_CHARS = 28
@@ -66,15 +70,17 @@ MIN_TOTAL_SECONDS = 15.0
 MAX_TOTAL_SECONDS = 90.0
 DEFAULT_FPS = 30
 
+V25_MOTIONS: tuple[str, ...] = ("push_in", "continue")  # camera motions new in 2.5 (M13)
 MOTION_NAMES: tuple[str, ...] = (
-    "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down",
+    "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", *V25_MOTIONS,
 )  # fmt: skip
 V20_MOTIONS: tuple[str, ...] = ("none", "zoom_in")
 
 # Spec A.2: slide transitions, tones, text fade-in, sound effects and music cuts (2.1 only).
+V25_TRANSITIONS: tuple[str, ...] = ("zoomthrough", "depthfade")  # new in 2.5 (M13)
 TRANSITION_NAMES: tuple[str, ...] = (
     "cut", "fade", "fadeblack", "dissolve", "slideleft", "slideright", "slideup",
-    "wipeleft", "wiperight", "circleopen",
+    "wipeleft", "wiperight", "circleopen", *V25_TRANSITIONS,
 )  # fmt: skip
 TONE_NAMES: tuple[str, ...] = ("none", "warm", "cold", "gray")
 TEXT_IN_NAMES: tuple[str, ...] = ("none", "fade")
@@ -87,6 +93,7 @@ A2_KEYS: tuple[str, ...] = ("transition", "tone", "text_in", "sfx", "music_cut")
 V22_KEYS: tuple[str, ...] = ("living", "particles", "auto_sfx")
 V23_KEYS: tuple[str, ...] = ("actions",)
 V23_LAYER_TYPES: tuple[str, ...] = ("artwork",)  # layer types new in 2.3 (M11)
+V25_LAYER_TYPES: tuple[str, ...] = ("image",)  # layer types new in 2.5 (M13)
 # characters.actions.ACTIONS; kept here so the script parser does not import drawing code
 ACTION_NAMES: tuple[str, ...] = ("rally", "bow", "kneel", "sit", "stand_up", "raise_flag", "look")
 _ACTION_KEYS = ("who", "do", "at", "duration")
@@ -94,7 +101,18 @@ ACTION_SECONDS: tuple[float, float] = (0.3, 10.0)
 SOUND_NAMES: tuple[str, ...] = ("gong", "drum", "bell", "whoosh", "wind", "water")
 BED_SOUNDS: tuple[str, ...] = ("wind", "water")  # need a ``duration``
 HIT_SOUNDS: tuple[str, ...] = ("gong", "drum")  # may ``shake`` the scene
-PARTICLE_NAMES: tuple[str, ...] = ("none", "petals", "dust", "embers")
+PARTICLE_NAMES: tuple[str, ...] = (
+    "none",
+    "petals",
+    "dust",
+    "embers",
+    "mist",
+    "smoke",
+    "rain",
+    "light_rays",
+)
+V25_PARTICLE_NAMES: tuple[str, ...] = ("mist", "smoke", "rain", "light_rays")  # new in 2.5
+MAX_PARTICLE_KINDS = 2
 BED_SECONDS = (0.5, 14.0)
 V22_CUE_KEYS: tuple[str, ...] = ("sound", "duration", "shake")
 
@@ -138,7 +156,10 @@ class Source:
     type: str | None = None
 
 
-Motion = Literal["none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
+Motion = Literal[
+    "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down",
+    "push_in", "continue",
+]  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,7 +211,7 @@ class Slide:
     sfx: tuple[SfxCue, ...] = ()
     music_cut: MusicCut | None = None
     living: bool = False  # parallax planes and ambient motion (2.2)
-    particles: str = "none"
+    particles: tuple[str, ...] = ()  # up to two kinds (2.5 allows a pair); () = none
     auto_sfx: bool = True  # a whoosh on moving transitions into this slide (2.2)
     actions: tuple[SlideAction, ...] = ()  # timed character actions (2.3)
 
@@ -406,9 +427,14 @@ def _parse_music_cut(ctx: Ctx, obj: Mapping[str, Any]) -> MusicCut | None:
     )
 
 
-def _motion(ctx: Ctx, obj: Mapping[str, Any], narrated: bool) -> Motion:
-    """2.0 scripts keep the v2.0 motions and message; 2.1 adds the A.2 motions."""
+def _motion(ctx: Ctx, obj: Mapping[str, Any], level: int) -> Motion:
+    """2.0 scripts keep the v2.0 motions and message; 2.1 adds the A.2 motions, 2.5 the
+    ``push_in`` and ``continue`` camera moves."""
+    narrated = level >= NARRATED_LEVEL
     value = obj.get("motion")
+    if level < IMAGE_LEVEL and value in V25_MOTIONS:
+        ctx.at("motion").error(f'"{value}" requires schema_version "{IMAGE_SCHEMA_VERSION}"')
+        return "none"
     if not narrated and value in MOTION_NAMES and value not in V20_MOTIONS:
         ctx.at("motion").error(f'"{value}" requires schema_version "{NARRATED_SCHEMA_VERSION}"')
         return "none"
@@ -498,6 +524,45 @@ def _check_v24_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
             where.at("role").error(message)
 
 
+def _check_v25_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
+    """Everything new in 2.5 (M13): the ``image`` layer type and two transitions."""
+    message = f'requires schema_version "{IMAGE_SCHEMA_VERSION}"'
+    if obj.get("transition") in V25_TRANSITIONS:
+        ctx.at("transition").error(f'"{obj["transition"]}" {message}')
+    particles = obj.get("particles")
+    if isinstance(particles, list):
+        ctx.at("particles").error(f"an array {message}")
+    elif particles in V25_PARTICLE_NAMES:
+        ctx.at("particles").error(f'"{particles}" {message}')
+    scene = obj.get("scene")
+    layers = scene.get("layers") if isinstance(scene, dict) else None
+    for n, layer in enumerate(layers if isinstance(layers, list) else []):
+        if isinstance(layer, dict) and layer.get("type") in V25_LAYER_TYPES:
+            ctx.at("scene").at("layers").idx(n).at("type").error(message)
+
+
+def _parse_particles(ctx: Ctx, obj: Mapping[str, Any]) -> tuple[str, ...]:
+    """``particles``: a name, or (2.5) an array of up to two distinct names; ``none`` = ()."""
+    raw = obj.get("particles", "none")
+    if not isinstance(raw, list):
+        name = ctx.choice(obj, "particles", PARTICLE_NAMES, default="none")
+        return () if name == "none" else (name,)
+    here = ctx.at("particles")
+    if not 1 <= len(raw) <= MAX_PARTICLE_KINDS:
+        here.error(f"must list 1 to {MAX_PARTICLE_KINDS} particle names")
+        return ()
+    names: list[str] = []
+    for n, item in enumerate(raw):
+        if not isinstance(item, str) or item not in PARTICLE_NAMES or item == "none":
+            allowed = ", ".join(PARTICLE_NAMES[1:])
+            here.idx(n).error(f"must be one of {allowed}")
+        elif item in names:
+            here.idx(n).error(f'"{item}" is listed twice')
+        else:
+            names.append(item)
+    return tuple(names)
+
+
 def _parse_action(ctx: Ctx, raw: object) -> SlideAction | None:
     obj = ctx.mapping(raw, _ACTION_KEYS)
     if not obj:
@@ -532,6 +597,8 @@ def _check_version_keys(ctx: Ctx, obj: Mapping[str, Any], level: int) -> None:
         _check_v23_keys(ctx, obj)
     if level < WARRIOR_LEVEL:
         _check_v24_keys(ctx, obj)
+    if level < IMAGE_LEVEL:
+        _check_v25_keys(ctx, obj)
 
 
 def _parse_slide(
@@ -541,24 +608,30 @@ def _parse_slide(
         ctx.error("must be an object")
         return None
     obj = ctx.mapping(raw, _SLIDE_KEYS)
-    narrated = level >= NARRATED_LEVEL
     _check_version_keys(ctx, obj, level)
     claim = ctx.bool_(obj, "claim", default=False)
     source = _parse_source_indices(ctx, obj, sources)
     if claim and "source" not in obj:
         ctx.at("source").warning("claim is true but no source index is given")
+    if obj.get("transition") == "depthfade" and not obj.get("living"):
+        ctx.at("transition").warning(
+            "depthfade needs living: true to stagger planes; plain dissolve used"
+        )
     duration = (
         ctx.num(obj, "duration", lo=MIN_SLIDE_SECONDS, hi=MAX_SLIDE_SECONDS)
         if "duration" in obj
         else None
     )
-    return Slide(
+    scene = parse_scene(ctx.at("scene"), obj["scene"]) if "scene" in obj else None
+    if isinstance(scene, LayerScene):
+        scene = resolve_images(ctx.at("scene"), obj, scene, base)
+    slide = Slide(
         tag=_text(ctx, obj, "tag", max_chars=MAX_TAG_CHARS),
         title=_text(ctx, obj, "title", required=True, max_chars=MAX_TITLE_CHARS),
         subtitle=_text(ctx, obj, "subtitle", max_chars=MAX_SUBTITLE_CHARS),
         duration=duration,
-        scene=parse_scene(ctx.at("scene"), obj["scene"]) if "scene" in obj else None,
-        motion=_motion(ctx, obj, narrated),
+        scene=scene,
+        motion=_motion(ctx, obj, level),
         claim=claim,
         source=source,
         id=_slide_id(ctx, obj),
@@ -569,10 +642,30 @@ def _parse_slide(
         sfx=_parse_sfx(ctx, obj, base, level),
         music_cut=_parse_music_cut(ctx, obj),
         living=ctx.bool_(obj, "living", default=False),
-        particles=ctx.choice(obj, "particles", PARTICLE_NAMES, default="none"),
+        particles=_parse_particles(ctx, obj),
         auto_sfx=ctx.bool_(obj, "auto_sfx", default=True),
         actions=_parse_actions(ctx, obj),
     )
+    if claim and any(image.kind == "illustration" for image in slide_images(slide)):
+        ctx.at("claim").error("an AI illustration cannot carry a claim")
+    if slide.motion in V25_MOTIONS and not slide.living:
+        ctx.at("motion").error("continue and push_in need living: true")
+    return slide
+
+
+def _check_continue(pairs: list[tuple[Ctx, Slide | None]]) -> None:
+    """``continue`` repeats the previous slide's camera move, so that slide must move, and
+    as a living slide: a still slide's ``zoom_in`` is a different (whole-frame) move."""
+    previous: Slide | None = None
+    for position, (child, slide) in enumerate(pairs):
+        if slide is not None and slide.motion == "continue":
+            if position == 0:
+                child.at("motion").error("continue needs a previous slide")
+            elif previous is not None and previous.motion == "none":
+                child.at("motion").error("continue needs a moving previous slide")
+            elif previous is not None and not previous.living:
+                child.at("motion").error("continue needs a living previous slide")
+        previous = slide
 
 
 def _check_slide_ids(pairs: list[tuple[Ctx, Slide | None]]) -> None:
@@ -604,6 +697,7 @@ def _parse_slides(
         slides_ctx.error(f"must contain {MIN_SLIDES}–{MAX_SLIDES} slides")
     parsed = [(child, _parse_slide(child, raw, sources, level, base)) for child, raw in pairs]
     _check_slide_ids(parsed)
+    _check_continue(parsed)
     if parsed and parsed[0][1] is not None and parsed[0][1].transition != "cut":
         parsed[0][0].at("transition").warning("the first slide has no previous slide (ignored)")
     return tuple(

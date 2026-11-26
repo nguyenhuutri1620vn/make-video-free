@@ -26,6 +26,7 @@ WHOOSH_PAN: Final = {
     "wiperight": (-1.0, 1.0),
     "slideup": (0.0, 0.0),
     "circleopen": (0.0, 0.0),
+    "zoomthrough": (0.0, 0.0),  # M13: the camera rushes through, so the whoosh is centred
 }
 MOVING_TRANSITIONS: Final = tuple(WHOOSH_PAN)
 AUTO_CUE_INDEX: Final = 99  # RNG key of a slide's automatic whoosh

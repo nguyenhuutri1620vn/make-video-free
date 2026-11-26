@@ -109,6 +109,7 @@ PALETTE_FALLBACKS: dict[str, str] = {
     "hull_dk": "black",
     "leaf_dk": "jade",
     "petal_tip": "pink",
+    "gray_lt": "brown_lt",  # M13 smoke
 }
 
 # Upper bounds from C-08: surface finish is sheen + fine grain only.
@@ -282,7 +283,7 @@ class AudioSpec:
 
 
 DEPTH_KEYS: Final = ("far", "mid", "near")
-PARTICLE_KINDS: Final = ("petals", "dust", "embers")
+PARTICLE_KINDS: Final = ("petals", "dust", "embers", "mist", "smoke", "rain", "light_rays")
 
 
 def _proxy(values: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -324,7 +325,17 @@ class LivingSpec:
     artwork_motion: float = 1.0  # scales every artwork file's motion (M11)
     particle_count: int = 14
     particle_colors: Mapping[str, str] = field(
-        default_factory=lambda: _proxy({"petals": "pink", "dust": "gold_lt", "embers": "vermilion"})
+        default_factory=lambda: _proxy(
+            {
+                "petals": "pink",
+                "dust": "gold_lt",
+                "embers": "vermilion",
+                "mist": "egg",
+                "smoke": "gray_lt",
+                "rain": "egg",
+                "light_rays": "gold_lt",
+            }
+        )
     )
 
 
@@ -340,6 +351,27 @@ class SfxSpec:
     reverb_wet: float = 0.25
     reverb_seconds: float = 2.2
     jitter: float = 0.03
+
+
+@dataclass(frozen=True, slots=True)
+class ImageSpec:
+    """Image layers (M13): caption label and style, frame lines and fill feather.
+
+    Colours are palette keys; sizes are canvas pixels.
+    """
+
+    label: str = "Ảnh minh hoạ"  # caption of an illustration
+    caption_size: int = 22
+    caption_color: str = "gold_lt"
+    caption_alpha: float = 0.85
+    caption_shadow: str = "shadow"  # soft dark backing that keeps the caption legible
+    caption_shadow_alpha: float = 0.8
+    caption_shadow_px: int = 3  # spread of the backing around each glyph
+    frame_margin: int = 16  # clearance of a framed image's outer line, wherever it moves
+    frame_width: int = 6  # outer frame line; the inner line is a third of it
+    frame_gap: int = 8  # between the two frame lines
+    frame_color: str = "gold"
+    feather_px: int = 28  # fade of a fill image at the top and bottom of the visual region
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,6 +392,7 @@ class Theme:
     tones: Mapping[str, ToneSpec] = field(default_factory=lambda: DEFAULT_TONES)
     living: LivingSpec = field(default_factory=LivingSpec)
     sfx: SfxSpec = field(default_factory=SfxSpec)
+    image: ImageSpec = field(default_factory=ImageSpec)
 
 
 # --------------------------------------------------------------------------------------
@@ -382,6 +415,7 @@ _THEME_KEYS = (
     "tones",
     "living",
     "sfx",
+    "image",
 )
 
 
@@ -696,6 +730,47 @@ def _parse_sfx(ctx: Ctx, data: Mapping[str, Any]) -> SfxSpec:
     )
 
 
+IMAGE_SPEC_KEYS: Final = (
+    "label",
+    "caption_size",
+    "caption_color",
+    "caption_alpha",
+    "caption_shadow",
+    "caption_shadow_alpha",
+    "caption_shadow_px",
+    "frame_margin",
+    "frame_width",
+    "frame_gap",
+    "frame_color",
+    "feather_px",
+)
+
+
+def _parse_image_spec(ctx: Ctx, data: Mapping[str, Any], palette: Palette) -> ImageSpec:
+    """The optional ``image`` block (M13); every key has a default."""
+    obj = ctx.section(data, "image", IMAGE_SPEC_KEYS)
+    im, d = ctx.at("image"), ImageSpec()
+    colors = palette.keys()
+    return ImageSpec(
+        label=unicodedata.normalize("NFC", im.str_(obj, "label", default=d.label)),
+        caption_size=im.int_(obj, "caption_size", default=d.caption_size, lo=8, hi=96),
+        caption_color=im.choice(obj, "caption_color", colors, default=d.caption_color),
+        caption_alpha=im.num(obj, "caption_alpha", default=d.caption_alpha, lo=0, hi=1),
+        caption_shadow=im.choice(obj, "caption_shadow", colors, default=d.caption_shadow),
+        caption_shadow_alpha=im.num(
+            obj, "caption_shadow_alpha", default=d.caption_shadow_alpha, lo=0, hi=1
+        ),
+        caption_shadow_px=im.int_(
+            obj, "caption_shadow_px", default=d.caption_shadow_px, lo=0, hi=12
+        ),
+        frame_margin=im.int_(obj, "frame_margin", default=d.frame_margin, lo=0, hi=200),
+        frame_width=im.int_(obj, "frame_width", default=d.frame_width, lo=0, hi=30),
+        frame_gap=im.int_(obj, "frame_gap", default=d.frame_gap, lo=0, hi=40),
+        frame_color=im.choice(obj, "frame_color", colors, default=d.frame_color),
+        feather_px=im.int_(obj, "feather_px", default=d.feather_px, lo=0, hi=200),
+    )
+
+
 def _parse_theme(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Theme:
     for key in data:
         if key not in _THEME_KEYS:
@@ -733,6 +808,7 @@ def _parse_theme(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Theme:
         tones=_parse_tones(ctx, data),
         living=_parse_living(ctx, data, palette),
         sfx=_parse_sfx(ctx, data),
+        image=_parse_image_spec(ctx, data, palette),
     )
 
 
@@ -772,6 +848,7 @@ __all__ = [
     "GoldLeafSpec",
     "GroundLayer",
     "HillsLayer",
+    "ImageSpec",
     "Issue",
     "Layer",
     "LayerScene",

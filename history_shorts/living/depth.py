@@ -32,6 +32,7 @@ from history_shorts.scene_config import (
     GroundLayer,
     HillsLayer,
     HorseLayer,
+    ImagePlaneLayer,
     LanternsLayer,
     Layer,
     LayerScene,
@@ -95,6 +96,7 @@ DEFAULT_DEPTH: Final[Mapping[type, Depth]] = MappingProxyType(
         CrossbowLayer: "mid",
         TurtleLayer: "mid",
         ExcavationLayer: "mid",
+        ImagePlaneLayer: "mid",  # resolve_images always sets its plane in scene.depths
     }
 )
 

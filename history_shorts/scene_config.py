@@ -13,8 +13,10 @@ checked to be strings here; they are cross-checked against the theme later.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, fields
+from pathlib import Path
 from typing import Any, Final, Literal, TypeVar, cast
 
 from history_shorts.validation import Ctx, is_int, is_number
@@ -61,6 +63,13 @@ BODY_NAMES: tuple[str, ...] = ("tunic", "lamellar", "lamellar_cape")
 DEPTH_NAMES: tuple[str, ...] = ("far", "mid", "near")  # living-slide planes, back to front
 # JSON key of a layer's depth override; not ``depth``, which ``lone_path`` already uses.
 PLANE_KEY = "plane"
+IMAGE_KINDS: tuple[str, ...] = ("photo", "illustration")  # M13 (2.5) ``image`` layer
+IMAGE_FITS: tuple[str, ...] = ("fill", "frame")
+DEFAULT_FIT: Final[Mapping[str, str]] = {"photo": "frame", "illustration": "fill"}
+DEFAULT_FOCUS: Final[tuple[float, float]] = (0.5, 0.5)
+MAX_CREDIT_CHARS = 80
+ImageKind = Literal["photo", "illustration"]
+ImageFit = Literal["fill", "frame"]
 Formation = Literal["centre_pair", "line", "v_shape"]
 
 
@@ -344,6 +353,42 @@ class ArtworkLayer:
 
 
 @dataclass(frozen=True, slots=True)
+class ImageLayer:
+    """A local image file (M13, schema 2.5), as parsed: paths are still script-relative.
+
+    Parse-time only: ``image_config.resolve_images`` replaces it in ``load_script`` with one
+    ``ImagePlaneLayer`` per plane, so it never reaches drawing.
+    """
+
+    file: str
+    kind: ImageKind
+    fit: ImageFit
+    focus: tuple[float, float]
+    planes: Mapping[Depth, str] | None
+    credit: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImagePlaneLayer:
+    """One drawn plane of an ``image`` layer (the whole image, or its far, mid or near cut).
+
+    ``first`` marks the plane that draws the frame (``frame`` mode); ``caption`` is the
+    layer's ``credit`` ("" when none). A photo's caption is its credit; an illustration's
+    is the theme label, followed by its credit when it has one (``chrome.caption_text``).
+    ``living`` is the slide's flag: a framed image there leaves room for its plane's motion.
+    """
+
+    file: Path
+    kind: ImageKind
+    fit: ImageFit
+    focus: tuple[float, float]
+    depth: Depth
+    first: bool
+    caption: str
+    living: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class TabletLayer:
     """A blank memorial tablet on an altar (backlog #14): x, floor y, scale."""
 
@@ -508,6 +553,8 @@ Layer = (
     | CrossbowLayer
     | TurtleLayer
     | ExcavationLayer
+    | ImageLayer
+    | ImagePlaneLayer
 )
 
 # Layer ``type`` name -> class, in the order shown in error messages.
@@ -551,6 +598,11 @@ LAYER_TYPES: Mapping[str, type[Layer]] = {
     "turtle": TurtleLayer,
     "excavation": ExcavationLayer,
 }
+
+
+# Layer types parsed from JSON but resolved away before drawing (no drawer, no depth).
+SOURCE_LAYER_TYPES: Mapping[str, type[Layer]] = {"image": ImageLayer}
+IMAGE_KEYS: tuple[str, ...] = ("file", "kind", "fit", "focus", "planes", "credit")
 
 
 @dataclass(frozen=True, slots=True)
@@ -933,6 +985,59 @@ def _parse_artwork(ctx: Ctx, obj: dict[str, Any]) -> Layer:
     )
 
 
+def _focus(ctx: Ctx, obj: Mapping[str, Any]) -> tuple[float, float]:
+    if "focus" not in obj:
+        return DEFAULT_FOCUS
+    value = obj["focus"]
+    if (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(is_number(v) and 0 <= v <= 1 for v in value)
+    ):
+        return float(value[0]), float(value[1])
+    ctx.at("focus").error("must be [u, v] with each 0–1")
+    return DEFAULT_FOCUS
+
+
+def _image_planes(ctx: Ctx, obj: Mapping[str, Any]) -> Mapping[Depth, str] | None:
+    """``planes``: exactly ``far``, ``mid`` and ``near``, each a file name."""
+    if "planes" not in obj:
+        return None
+    where = ctx.at("planes")
+    raw = obj["planes"]
+    if not isinstance(raw, dict):
+        where.error("must be an object")
+        return None
+    for key in raw:
+        if key not in DEPTH_NAMES:
+            where.at(str(key)).error(f"unknown plane (allowed: {', '.join(DEPTH_NAMES)})")
+    return {cast("Depth", name): where.str_(raw, name) for name in DEPTH_NAMES}
+
+
+def _parse_image(ctx: Ctx, obj: dict[str, Any]) -> Layer:
+    """Shape only; ``image_config.resolve_images`` opens the files (M13)."""
+    kind = ctx.choice(obj, "kind", IMAGE_KINDS)
+    fit = ctx.choice(obj, "fit", IMAGE_FITS, default=DEFAULT_FIT.get(kind, "fill"))
+    planes = _image_planes(ctx, obj)
+    if planes is not None and fit != "fill":
+        ctx.at("planes").error('planes need fit "fill"')
+    if planes is not None and PLANE_KEY in obj:
+        ctx.at(PLANE_KEY).error("give either 'plane' or 'planes'")
+    credit = unicodedata.normalize("NFC", ctx.str_(obj, "credit", default="")).strip()
+    if len(credit) > MAX_CREDIT_CHARS:
+        ctx.at("credit").error(f"must be at most {MAX_CREDIT_CHARS} characters")
+    if kind == "photo" and not credit:
+        ctx.at("credit").error("required for a photo")
+    return ImageLayer(
+        file=ctx.str_(obj, "file"),
+        kind=cast("ImageKind", kind or "illustration"),
+        fit=cast("ImageFit", fit or "fill"),
+        focus=_focus(ctx, obj),
+        planes=planes,
+        credit=credit,
+    )
+
+
 def _parse_tablet(ctx: Ctx, obj: dict[str, Any]) -> Layer:
     return TabletLayer(x=_x(ctx, obj), y=_y(ctx, obj), scale=_scale(ctx, obj))
 
@@ -1087,6 +1192,7 @@ _LAYER_PARSERS: dict[str, Callable[[Ctx, dict[str, Any]], Layer]] = {
     "crossbow": _parse_crossbow,
     "turtle": _parse_turtle,
     "excavation": _parse_excavation,
+    "image": _parse_image,
 }
 
 
@@ -1099,10 +1205,11 @@ def _parse_layer(ctx: Ctx, raw: object) -> Layer | None:
         return None
     kind = raw["type"]
     if not isinstance(kind, str) or kind not in _LAYER_PARSERS:
-        allowed = ", ".join(LAYER_TYPES)
+        allowed = ", ".join([*LAYER_TYPES, *SOURCE_LAYER_TYPES])
         ctx.at("type").error(f'unknown layer type "{kind}"; allowed: {allowed}')
         return None
-    obj = ctx.mapping(raw, {*_keys(LAYER_TYPES[kind]), "type", PLANE_KEY})
+    keys = IMAGE_KEYS if kind == "image" else _keys(LAYER_TYPES[kind])
+    obj = ctx.mapping(raw, {*keys, "type", PLANE_KEY})
     return _LAYER_PARSERS[kind](ctx, obj)
 
 

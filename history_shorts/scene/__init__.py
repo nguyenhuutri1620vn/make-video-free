@@ -29,6 +29,7 @@ from . import (
     furnace,
     gong,
     horse,
+    image,
     lanterns,
     lone_path,
     lotus,
@@ -92,6 +93,7 @@ LAYER_DRAWERS: Mapping[type, LayerDrawer] = MappingProxyType(
         crossbow.DRAWERS,
         turtle.DRAWERS,
         excavation.DRAWERS,
+        image.DRAWERS,
     )
 )
 
