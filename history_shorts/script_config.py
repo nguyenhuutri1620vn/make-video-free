@@ -77,9 +77,10 @@ MOTION_NAMES: tuple[str, ...] = (
 V20_MOTIONS: tuple[str, ...] = ("none", "zoom_in")
 
 # Spec A.2: slide transitions, tones, text fade-in, sound effects and music cuts (2.1 only).
+V25_TRANSITIONS: tuple[str, ...] = ("zoomthrough", "depthfade")  # new in 2.5 (M13)
 TRANSITION_NAMES: tuple[str, ...] = (
     "cut", "fade", "fadeblack", "dissolve", "slideleft", "slideright", "slideup",
-    "wipeleft", "wiperight", "circleopen",
+    "wipeleft", "wiperight", "circleopen", *V25_TRANSITIONS,
 )  # fmt: skip
 TONE_NAMES: tuple[str, ...] = ("none", "warm", "cold", "gray")
 TEXT_IN_NAMES: tuple[str, ...] = ("none", "fade")
@@ -513,8 +514,10 @@ def _check_v24_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
 
 
 def _check_v25_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
-    """Everything new in 2.5 (M13): so far the ``image`` layer type."""
+    """Everything new in 2.5 (M13): the ``image`` layer type and two transitions."""
     message = f'requires schema_version "{IMAGE_SCHEMA_VERSION}"'
+    if obj.get("transition") in V25_TRANSITIONS:
+        ctx.at("transition").error(f'"{obj["transition"]}" {message}')
     scene = obj.get("scene")
     layers = scene.get("layers") if isinstance(scene, dict) else None
     for n, layer in enumerate(layers if isinstance(layers, list) else []):
@@ -572,6 +575,10 @@ def _parse_slide(
     source = _parse_source_indices(ctx, obj, sources)
     if claim and "source" not in obj:
         ctx.at("source").warning("claim is true but no source index is given")
+    if obj.get("transition") == "depthfade" and not obj.get("living"):
+        ctx.at("transition").warning(
+            "depthfade needs living: true to stagger planes; plain dissolve used"
+        )
     duration = (
         ctx.num(obj, "duration", lo=MIN_SLIDE_SECONDS, hi=MAX_SLIDE_SECONDS)
         if "duration" in obj

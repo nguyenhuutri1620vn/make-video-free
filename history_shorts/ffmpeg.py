@@ -13,7 +13,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -316,6 +316,7 @@ def _living_graph(
     spec: LivingSpec,
     text: TextLayer | None,
     easing: Easing = "both",
+    stagger: float = 0.0,
 ) -> str:
     """Scene planes moved and stacked, then waves, additive sheen, frame, the tone (once, as on
     the still), chrome and text (fixed)."""
@@ -339,6 +340,7 @@ def _living_graph(
             f"p{n}",
             easing,
             clip.focus,
+            stagger,
         )
         for n, group in enumerate(groups)
     ]
@@ -392,13 +394,14 @@ def living_clip_cmd(
     threads: int | None = None,
     text: TextLayer | None = None,
     easing: Easing = "both",
+    stagger: float = 0.0,
 ) -> list[str]:
     """A living slide (M9) as one silent H.264 clip: moving planes under fixed chrome."""
     if motion not in LIVING_MOTIONS:
         raise ValueError(f"unknown motion {motion!r}")
     fades = _fade_filter(duration, fade_in, fade_out)
     cap = [] if threads is None else ["-threads", str(threads)]
-    graph = _living_graph(clip, duration, fps, fades, motion, spec, text, easing)
+    graph = _living_graph(clip, duration, fps, fades, motion, spec, text, easing, stagger)
     return [
         str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
         *_living_inputs(clip, fps, duration),
@@ -423,6 +426,10 @@ def concat_cmd(info: FfmpegInfo, list_file: Path, out: Path) -> list[str]:
         str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(out),
     ]  # fmt: skip
+
+
+# Script transition names whose FFmpeg ``xfade`` name differs (M13); others pass through.
+XFADE_NAMES: Mapping[str, str] = {"zoomthrough": "zoomin", "depthfade": "dissolve"}
 
 
 def xfade_cmd(
@@ -450,7 +457,7 @@ def xfade_cmd(
             parts.append(f"[{last}][s{k}]concat=n=2:v=1:a=0,settb=1/{fps}[{label}]")
         else:
             parts.append(
-                f"[{last}][s{k}]xfade=transition={transitions[k]}"
+                f"[{last}][s{k}]xfade=transition={XFADE_NAMES.get(transitions[k], transitions[k])}"
                 f":duration={_secs(overlaps[k - 1])}:offset={_secs(starts[k])}[{label}]"
             )
         last = label

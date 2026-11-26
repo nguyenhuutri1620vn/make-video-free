@@ -180,6 +180,16 @@ def _stack(indices: Sequence[int], planes: Sequence[PlaneFile], fps: int, durati
     return ";".join(parts) + f";[{current}]"
 
 
+def _stagger_fade(depth: Depth, stagger: float) -> str:
+    """The alpha fade-in that staggers a depth plane in a ``depthfade`` entrance (M13): the
+    far plane is there at once, the mid plane fades in over the first 60 % of ``stagger`` and
+    the near plane over the last 60 %."""
+    if stagger <= 0 or depth == "far":
+        return ""
+    start = 0.0 if depth == "mid" else 0.4 * stagger
+    return f",fade=t=in:st={_f(start)}:d={_f(0.6 * stagger)}:alpha=1"
+
+
 def group_graph(
     indices: Sequence[int],
     planes: Sequence[PlaneFile],
@@ -191,6 +201,7 @@ def group_graph(
     label: str,
     easing: Easing = "both",
     focus: tuple[float, float] | None = None,
+    stagger: float = 0.0,
 ) -> str:
     """One group of planes stacked, then cut as a moving 1080x1920 window into ``[label]``."""
     plane = planes[indices[0]]
@@ -209,5 +220,5 @@ def group_graph(
     return (
         f"{_stack(indices, planes, fps, duration)}scale={width * k}:{height * k}:flags=neighbor,"
         f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s={CANVAS_W}x{CANVAS_H}:fps={fps},"
-        f"format={PLANE_FORMAT}[{label}]"
+        f"format={PLANE_FORMAT}{_stagger_fade(plane.depth, stagger)}[{label}]"
     )

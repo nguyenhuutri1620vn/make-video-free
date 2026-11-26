@@ -167,6 +167,7 @@ def _clip_cmds(
                     threads=threads,
                     text=text,
                     easing=cast("Easing", easings[k]),
+                    stagger=extra[k - 1] if enters and transitions[k] == "depthfade" else 0.0,
                 )
             )
             continue
