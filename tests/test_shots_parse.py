@@ -286,3 +286,19 @@ def test_overlapping_figures_in_shot_scene_are_error(tmp_script: ScriptFactory, 
     shot = {"scene": {"template": "group", "characters": [back, front]}}
     found = [i for i in _checked(tmp_script, theme, shot) if "covers the head" in i.message]
     assert [i.path for i in found] == ["shots.dig.scene.characters[1]"]
+
+
+def test_character_rest_falls_back_to_layer_baseline(tmp_script: ScriptFactory) -> None:
+    people = {
+        "type": "characters",
+        "baseline": 1150,
+        "items": [
+            {"role": "general", "x": 300, "height": 300, "id": "low"},
+            {"role": "general", "x": 800, "baseline": 1000, "height": 300, "id": "own"},
+        ],
+    }
+    default = {"type": "characters", "items": [{"role": "general", "x": 540, "id": "dflt"}]}
+    shots = {"s": {"scene": {"layers": [people, default]}}}
+    script, _ = _load(tmp_script, [{"title": "A", "shot": "s"}], shots)
+    rest = {a.id: (a.rest.x, a.rest.y) for a in script.shots["s"].actors}
+    assert rest == {"low": (300, 1150), "own": (800, 1000), "dflt": (540, 1100)}

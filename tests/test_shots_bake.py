@@ -65,6 +65,13 @@ def _still_scene(script: Any, theme: Any) -> FloatImage:
     return state.array()
 
 
+def _frame_plane_alpha(script: Any, theme: Any) -> Any:
+    from history_shorts.chrome import draw_frame
+    from history_shorts.living.planes import _canvas_rgba
+
+    return _canvas_rgba(lambda cv: draw_frame(cv, theme.palette))[..., 3]
+
+
 def _background(baked: BakedShot) -> FloatImage:
     img = np.zeros((CANVAS_H, CANVAS_W, 3), dtype=np.float32)
     for plane in baked.background:
@@ -186,7 +193,13 @@ def test_chrome_text_sheen_grain(tmp_script: ScriptFactory, theme: Any, tmp_path
     script, _ = _load(tmp_script, [])
     baked = _bake(script, theme, tmp_path / "bake")
     chrome = np.load(baked.chrome, allow_pickle=False)
-    assert chrome.dtype == np.uint8 and chrome.shape == (CANVAS_H, CANVAS_W, 4)
+    frame = np.load(baked.frame, allow_pickle=False)
+    for layer in (chrome, frame):
+        assert layer.dtype == np.uint8 and layer.shape == (CANVAS_H, CANVAS_W, 4)
+    gold = _frame_plane_alpha(script, theme) > 0.5
+    assert gold.any() and (frame[..., 3][gold] >= 127).all()  # the frame is in ``frame``
+    assert (chrome[..., 3][gold] == 0).mean() > 0.9  # not in chrome (the seal may overlap)
+    assert chrome[..., 3].max() == 255  # the seal
     assert len(baked.texts) == 2
     texts = [np.load(p, allow_pickle=False) for p in baked.texts]
     assert all(t.dtype == np.uint8 and t[..., 3].max() == 255 for t in texts)
@@ -236,14 +249,15 @@ def test_character_actor_is_cut_from_its_layer(
         "type": "characters",
         "baseline": 1100,
         "items": [
-            {"role": "general", "x": 300, "baseline": 1100, "height": 300, "id": "gen"},
+            {"role": "general", "x": 300, "height": 300, "id": "gen"},  # layer baseline
             {"role": "general", "x": 800, "baseline": 1100, "height": 300},
         ],
     }
     script, _ = _load(tmp_script, [_move("gen", to={"x": 400})], (people,))
     baked = _bake(script, theme, tmp_path / "bake")
     sprite = baked.sprites["gen"]
-    assert sprite.origin[0] + sprite.anchor[0] == pytest.approx(300)
+    anchor = (sprite.origin[0] + sprite.anchor[0], sprite.origin[1] + sprite.anchor[1])
+    assert anchor == pytest.approx((300, 1100))
     assert sprite.origin[0] + sprite.size[1] < 800  # the other figure stays behind
     assert any(0 in plane.layer_indices for plane in baked.background)
     composite = _paste(_background(baked), sprite)

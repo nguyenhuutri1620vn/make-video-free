@@ -5,17 +5,21 @@ of one depth (as living planes are). Each moved actor becomes a sprite drawn at 
 state with a transparent margin for rotation; a parametric actor also gets one drawing per
 quantised parameter value. On a living shot, the layers that move today (phase drawers, M9
 sprites, drift, the characters' idle, particles) become loops. Sheen and grain are fixed to
-the screen; chrome is one layer per shot and text one layer per slide.
+the screen; the frame (waves and gold frame) and the chrome are one layer each per shot,
+text one layer per slide.
 
 Storage, all ``.npy`` (read them with ``allow_pickle=False``):
 
 - background planes, actor sprites, parameter drawings: premultiplied float32 RGBA, no grain;
 - loops: premultiplied uint8 RGBA stacked as (frames, h, w, 4), 8-bit like the living PNGs
   (a particle loop is hundreds of full-width frames; read it with ``mmap_mode="r"``);
-- chrome and text: premultiplied uint8 RGBA over the whole canvas;
+- frame, chrome and text: premultiplied uint8 RGBA over the whole canvas;
 - sheen: float32 (h, w, 3), added; grain: float32 (h, w), multiplied. The still's finish
-  is ``clip((scene + sheen) * grain)``. The waves already carry the grain and the sheen
-  beneath them, so chrome goes over the finished scene unchanged.
+  is ``clip((scene + sheen) * grain)``.
+
+Per frame, as on the still and the living path: finished scene, then ``frame`` (the waves,
+already carrying the grain and the sheen beneath them, then the gold frame), then the
+slide's tone, then ``chrome`` (seal, footer), then the slide's text.
 
 The RNG slide index of a shot is its first slide; layers keep their index in the scene list
 (as ``draw_indexed`` does), so textures match the still slide.
@@ -140,7 +144,8 @@ class BakedShot:
     sprites: Mapping[str, Sprite]
     params: Mapping[str, ParamCache]
     loops: tuple[LoopSprite, ...]
-    chrome: Path
+    frame: Path  # waves and gold frame: drawn before the tone
+    chrome: Path  # seal and footer: drawn after the tone
     sheen: Path
     grain: Path
     texts: tuple[Path, ...]  # one per slide of the shot
@@ -456,23 +461,28 @@ class _Baker:
         grain = grain_field(CANVAS_H, CANVAS_W, rng, self.theme.textures.grain)
         return np.asarray(sheen, dtype=np.float32), np.asarray(grain, dtype=np.float32)
 
-    def chrome(self, sheen: FloatImage, grain: np.ndarray[Any, Any]) -> FloatRGBA:
-        """Waves (finished as on the still: the sheen under them, then grain), the frame,
-        then the seal and the footer."""
+    def frame(self, sheen: FloatImage, grain: np.ndarray[Any, Any]) -> FloatRGBA:
+        """Waves (finished as on the still: the sheen under them, then grain), then the gold
+        frame: everything the still draws over the scene before its tone."""
         theme = self.theme
         waves = _canvas_rgba(lambda cv: chrome.draw_waves(cv, theme.palette, theme.chrome.waves))
         alpha = waves[..., 3:]
         rgb = (waves[..., :3] + alpha * sheen) * grain[..., None]
         frame = _frame_plane(self.ctx)
         fa = frame[..., 3:]
-        base = np.concatenate([frame[..., :3] + rgb * (1 - fa), fa + alpha * (1 - fa)], axis=-1)
+        out = np.concatenate([frame[..., :3] + rgb * (1 - fa), fa + alpha * (1 - fa)], axis=-1)
+        return np.asarray(out, dtype=np.float32)
+
+    def chrome(self) -> FloatRGBA:
+        """The seal and the footer, drawn after the tone."""
+        theme = self.theme
 
         def pillow(image: Image.Image) -> None:
             chrome.draw_seal(image, theme)
             if theme.chrome.footer.enabled:
                 chrome.draw_footer(image, theme)
 
-        return _pillow_matte(np.asarray(base, dtype=np.float32), pillow)
+        return _pillow_matte(np.zeros((CANVAS_H, CANVAS_W, 4), dtype=np.float32), pillow)
 
     def text(self, index: int) -> FloatRGBA:
         """Slide ``index``'s own layer: tag, title and subtitle, caption, progress bar."""
@@ -509,7 +519,8 @@ def bake_shot(span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int
         if cache is not None:
             params[actor_id] = cache
     sheen, grain = baker.finish()
-    chrome_path = baker.save("chrome.npy", _u8(baker.chrome(sheen, grain)))
+    frame_path = baker.save("frame.npy", _u8(baker.frame(sheen, grain)))
+    chrome_path = baker.save("chrome.npy", _u8(baker.chrome()))
     texts = tuple(
         baker.save(f"text_{n:02d}.npy", _u8(baker.text(index)))
         for n, index in enumerate(span.slides)
@@ -519,6 +530,7 @@ def bake_shot(span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int
         MappingProxyType(sprites),
         MappingProxyType(params),
         tuple(loops),
+        frame_path,
         chrome_path,
         baker.save("sheen.npy", sheen),
         baker.save("grain.npy", grain),

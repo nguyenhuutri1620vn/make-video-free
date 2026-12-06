@@ -119,8 +119,11 @@ def _rest(layer: object) -> Transform:
     )
 
 
-def _character_rest(spec: CharacterSpec) -> Transform:
-    return Transform(spec.x or 0.0, spec.baseline or 0.0, mirror=spec.facing or 1)
+def _character_rest(spec: CharacterSpec, baseline: float | None = None) -> Transform:
+    """A character's own ``x`` and ``baseline``; without its own baseline, the layer's
+    (``baseline``), as the still drawing places it."""
+    y = spec.baseline if spec.baseline is not None else baseline
+    return Transform(spec.x or 0.0, y or 0.0, mirror=spec.facing or 1)
 
 
 def _crew(layer: object) -> tuple[CharacterSpec, ...]:
@@ -132,13 +135,18 @@ def _crew(layer: object) -> tuple[CharacterSpec, ...]:
 
 
 def _character_actors(
-    crew_ctx: Ctx, index: int, crew: Sequence[CharacterSpec], depth: Depth
+    crew_ctx: Ctx,
+    index: int,
+    crew: Sequence[CharacterSpec],
+    depth: Depth,
+    baseline: float | None = None,
 ) -> list[tuple[Ctx, ActorSpec]]:
-    """Character actors of one crew list; ``crew_ctx`` is that list's path."""
+    """Character actors of one crew list; ``crew_ctx`` is that list's path and ``baseline``
+    the layer baseline of characters without their own."""
     return [
         (
             crew_ctx.idx(n).at("id"),
-            ActorSpec(spec.id, "character", index, None, _character_rest(spec), depth),
+            ActorSpec(spec.id, "character", index, None, _character_rest(spec, baseline), depth),
         )
         for n, spec in enumerate(crew)
         if spec.id
@@ -171,7 +179,8 @@ def build_actors(
             spec = ActorSpec(ids[k], "layer", k, None, _rest(layer), depth)
             pairs.append((layer_ctx.at("id"), spec))
         tag = "items" if isinstance(layer, CharactersLayer) else "crew"
-        pairs += _character_actors(layer_ctx.at(tag), k, _crew(layer), depth)
+        baseline = layer.baseline if isinstance(layer, CharactersLayer) else None
+        pairs += _character_actors(layer_ctx.at(tag), k, _crew(layer), depth, baseline)
     return _unique(pairs)
 
 
