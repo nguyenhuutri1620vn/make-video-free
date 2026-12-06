@@ -302,3 +302,22 @@ def test_sfx_defaults(tmp_theme: TmpTheme) -> None:
 )
 def test_sfx_ranges(tmp_theme: TmpTheme, block: dict[str, Any], where: str) -> None:
     assert any(where in m for m in _messages(tmp_theme(extra={"sfx": block})))
+
+
+def test_theme_animation_defaults() -> None:
+    theme, _ = load_theme(DEFAULT)
+    a = theme.animation
+    assert (a.back_overshoot, a.anticipation, a.settle_bounce) == (0.12, 0.08, 0.04)
+    assert (a.blur_speed_px, a.blur_samples, a.walk_bob, a.walk_step_s) == (18.0, 5, 0.015, 0.45)
+    assert (a.text_fade_s, a.dissolve_s, a.match_s, a.follow_s) == (0.25, 0.5, 0.8, 0.45)
+    assert a.camera_ease == "in_out"
+
+
+def test_theme_animation_rejects_negative_blur_samples(tmp_theme: TmpTheme) -> None:
+    msgs = _messages(_edit(tmp_theme, lambda d: d.update(animation={"blur_samples": -1})))
+    assert any("animation.blur_samples" in m for m in msgs)
+
+
+def test_theme_animation_rejects_unknown_camera_ease(tmp_theme: TmpTheme) -> None:
+    msgs = _messages(_edit(tmp_theme, lambda d: d.update(animation={"camera_ease": "wobble"})))
+    assert any("animation.camera_ease" in m for m in msgs)

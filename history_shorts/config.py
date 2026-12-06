@@ -226,6 +226,27 @@ class Transition:
     duration: float = 0.5  # overlap of a slide ``transition`` (spec A.2.3)
 
 
+EASE_NAMES: Final = ("linear", "in", "out", "in_out", "back", "anticipate", "settle")
+
+
+@dataclass(frozen=True, slots=True)
+class AnimationSpec:
+    """Motion tuning for animated shots (M14); every field is optional in the theme."""
+
+    back_overshoot: float = 0.12
+    anticipation: float = 0.08
+    settle_bounce: float = 0.04
+    blur_speed_px: float = 18.0
+    blur_samples: int = 5
+    walk_bob: float = 0.015
+    walk_step_s: float = 0.45
+    text_fade_s: float = 0.25
+    dissolve_s: float = 0.5
+    match_s: float = 0.8
+    follow_s: float = 0.45
+    camera_ease: str = "in_out"
+
+
 @dataclass(frozen=True, slots=True)
 class TextInSpec:
     """Title/subtitle fade-in for ``text_in: fade`` slides (spec A.2.2)."""
@@ -393,6 +414,7 @@ class Theme:
     living: LivingSpec = field(default_factory=LivingSpec)
     sfx: SfxSpec = field(default_factory=SfxSpec)
     image: ImageSpec = field(default_factory=ImageSpec)
+    animation: AnimationSpec = field(default_factory=AnimationSpec)
 
 
 # --------------------------------------------------------------------------------------
@@ -416,6 +438,7 @@ _THEME_KEYS = (
     "living",
     "sfx",
     "image",
+    "animation",
 )
 
 
@@ -771,6 +794,42 @@ def _parse_image_spec(ctx: Ctx, data: Mapping[str, Any], palette: Palette) -> Im
     )
 
 
+ANIMATION_KEYS = (
+    "back_overshoot",
+    "anticipation",
+    "settle_bounce",
+    "blur_speed_px",
+    "blur_samples",
+    "walk_bob",
+    "walk_step_s",
+    "text_fade_s",
+    "dissolve_s",
+    "match_s",
+    "follow_s",
+    "camera_ease",
+)
+
+
+def _parse_animation(ctx: Ctx, data: Mapping[str, Any]) -> AnimationSpec:
+    """The optional ``animation`` block (M14)."""
+    obj = ctx.section(data, "animation", ANIMATION_KEYS)
+    an, d = ctx.at("animation"), AnimationSpec()
+    return AnimationSpec(
+        back_overshoot=an.num(obj, "back_overshoot", default=d.back_overshoot, lo=0, hi=0.5),
+        anticipation=an.num(obj, "anticipation", default=d.anticipation, lo=0, hi=0.5),
+        settle_bounce=an.num(obj, "settle_bounce", default=d.settle_bounce, lo=0, hi=0.3),
+        blur_speed_px=an.num(obj, "blur_speed_px", default=d.blur_speed_px, lo=0, hi=200),
+        blur_samples=an.int_(obj, "blur_samples", default=d.blur_samples, lo=1, hi=16),
+        walk_bob=an.num(obj, "walk_bob", default=d.walk_bob, lo=0, hi=0.1),
+        walk_step_s=an.num(obj, "walk_step_s", default=d.walk_step_s, lo=0.1, hi=2),
+        text_fade_s=an.num(obj, "text_fade_s", default=d.text_fade_s, lo=0, hi=3),
+        dissolve_s=an.num(obj, "dissolve_s", default=d.dissolve_s, lo=0.05, hi=3),
+        match_s=an.num(obj, "match_s", default=d.match_s, lo=0.05, hi=5),
+        follow_s=an.num(obj, "follow_s", default=d.follow_s, lo=0.05, hi=5),
+        camera_ease=an.choice(obj, "camera_ease", EASE_NAMES, default=d.camera_ease),
+    )
+
+
 def _parse_theme(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Theme:
     for key in data:
         if key not in _THEME_KEYS:
@@ -809,6 +868,7 @@ def _parse_theme(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Theme:
         living=_parse_living(ctx, data, palette),
         sfx=_parse_sfx(ctx, data),
         image=_parse_image_spec(ctx, data, palette),
+        animation=_parse_animation(ctx, data),
     )
 
 
