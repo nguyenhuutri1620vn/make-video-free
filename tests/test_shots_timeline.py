@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from history_shorts.config import AnimationSpec, Script, load_script
-from history_shorts.shots.timeline import build_timeline
+from history_shorts.shots.model import Move
+from history_shorts.shots.timeline import AbsMove, _cross_slide_overlaps, build_timeline
 
 ScriptFactory = Callable[..., Path]
 FPS = 30
@@ -120,4 +121,43 @@ def test_cross_slide_overlap_same_property_is_error(tmp_script: ScriptFactory) -
     errors = [i for i in issues if i.severity == "error"]
     assert len(errors) == 1
     text = errors[0].message
-    assert "turtle" in text and "x" in text and "1" in text and "2.5" in text
+    assert 'moves of "turtle"' in text and "overlap on x" in text
+    assert "starts at 1s and 2.5s" in text
+
+
+def _two_slides(first: dict[str, Any], second: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"title": "A", "shot": "a", "moves": [first]},
+        {"title": "B", "shot": "a", "moves": [second]},
+    ]
+
+
+def test_cross_slide_sequential_same_property_is_fine(tmp_script: ScriptFactory) -> None:
+    slides = _two_slides(_move(0.0, 1.0, x=100), _move(0.5, 1.0, x=200))
+    script = _script(tmp_script, slides, {"a": _shot()})
+    _, issues = build_timeline(script, [2.0, 4.0], SPEC, FPS)
+    assert issues == []
+
+
+def test_cross_slide_overlap_on_different_properties_is_fine(tmp_script: ScriptFactory) -> None:
+    slides = _two_slides(_move(1.0, 3.0, x=100), _move(0.5, 1.0, opacity=0.5))
+    script = _script(tmp_script, slides, {"a": _shot()})
+    _, issues = build_timeline(script, [2.0, 4.0], SPEC, FPS)
+    assert issues == []
+
+
+def test_action_and_walk_to_moves_are_excluded_from_overlap_check() -> None:
+    plain = Move("gen", 0.0, 3.0, "linear", to={"x": 1.0})
+    for other in (
+        Move("gen", 0.0, 3.0, "linear", to={"x": 2.0}, walk_to=(5.0, 5.0)),
+        Move("gen", 0.0, 3.0, "linear", to={"x": 2.0}, action="wave"),
+    ):
+        entries = [(0, 0, AbsMove(plain, 0.0, 3.0)), (1, 0, AbsMove(other, 1.0, 4.0))]
+        assert _cross_slide_overlaps("f", "a", entries) == []
+        assert _cross_slide_overlaps("f", "a", entries[::-1]) == []
+
+
+def test_duration_count_must_match_slides(tmp_script: ScriptFactory) -> None:
+    script = _script(tmp_script, [{"title": "A", "shot": "a"}], {"a": _shot()})
+    with pytest.raises(ValueError, match="2 durations for 1 slides"):
+        build_timeline(script, [1.0, 2.0], SPEC, FPS)

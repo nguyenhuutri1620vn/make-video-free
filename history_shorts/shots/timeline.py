@@ -84,6 +84,11 @@ def _properties(move: Move) -> set[str]:
     return set(move.to) | {f"param.{name}" for name in move.param}
 
 
+def _is_pose_move(move: Move) -> bool:
+    """An ``action`` or ``walk_to`` move: not a property move, so left out of the check."""
+    return move.action is not None or move.walk_to is not None
+
+
 def _cross_slide_overlaps(
     file: str, shot_id: str, entries: Sequence[tuple[int, int, AbsMove]]
 ) -> list[Issue]:
@@ -93,9 +98,7 @@ def _cross_slide_overlaps(
         for slide_a, _, earlier in entries[:j]:
             if slide_a == slide_b or earlier.move.actor != later.move.actor:
                 continue
-            if earlier.move.action or earlier.move.walk_to or later.move.action:
-                continue
-            if later.move.walk_to:
+            if _is_pose_move(earlier.move) or _is_pose_move(later.move):
                 continue
             shared = _properties(earlier.move) & _properties(later.move)
             if shared and earlier.start < later.end - EPS and later.start < earlier.end - EPS:
@@ -120,6 +123,8 @@ def build_timeline(
     A move that would end after its shot is clamped to the shot end with a warning; moves of
     one actor that overlap on a property across slides are errors.
     """
+    if len(durations) != len(script.slides):
+        raise ValueError(f"got {len(durations)} durations for {len(script.slides)} slides")
     file = script.path.name
     starts: list[float] = []
     clock = 0.0
