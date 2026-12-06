@@ -170,11 +170,11 @@ def test_match_needs_from_and_to(tmp_script: ScriptFactory) -> None:
 
 def test_move_fields(tmp_script: ScriptFactory) -> None:
     move = {
-        "actor": "gen",
+        "actor": "turtle",
         "at": 0.3,
         "for": 1.2,
         "ease": "back",
-        "to": {"x": 600, "scale": 1.1, "param": {"depth": 0.5}},
+        "to": {"x": 600, "scale": 1.1, "param": {"scale": 0.5}},
         "path": "arc",
         "bend": 0.2,
     }
@@ -183,9 +183,9 @@ def test_move_fields(tmp_script: ScriptFactory) -> None:
     (got,) = script.slides[0].moves
     assert isinstance(got, Move)
     assert (got.actor, got.at, got.dur, got.ease, got.path, got.bend) == (
-        "gen", 0.3, 1.2, "back", "arc", 0.2,
+        "turtle", 0.3, 1.2, "back", "arc", 0.2,
     )  # fmt: skip
-    assert dict(got.to) == {"x": 600.0, "scale": 1.1} and dict(got.param) == {"depth": 0.5}
+    assert dict(got.to) == {"x": 600.0, "scale": 1.1} and dict(got.param) == {"scale": 0.5}
 
 
 @pytest.mark.parametrize(

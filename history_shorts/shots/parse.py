@@ -8,6 +8,7 @@ theme's artwork library and lives in ``check_part_actors`` (called from ``checks
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
@@ -624,9 +625,44 @@ def check_shot_slides(script: Script) -> list[Issue]:
             _check_actor(issues, file, f"slides[{index}].moves[{j}]", move, shot)
         _check_overlaps(issues, file, f"slides[{index}]", slide.moves)
     _check_transitions(issues, file, script, order)
+    issues.items.extend(check_param_fields(script))
     for shot_id in script.shots:
         if shot_id not in first and not shot_id.startswith(PLAIN_PREFIX):
             issues.warning(file, f"shots.{shot_id}", "no slide uses this shot")
+    return issues.items
+
+
+def _is_numeric(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_param_fields(script: Script) -> list[Issue]:
+    """A move's ``param`` names numeric fields of a layer actor's dataclass; anything else
+    (an unknown or non-numeric field, a param on a part or character) is an error."""
+    issues = Issues()
+    file = script.path.name
+    for index, slide in enumerate(script.slides):
+        shot = script.shots.get(slide.shot)
+        if shot is None:
+            continue
+        actors = {a.id: a for a in shot.actors}
+        for j, move in enumerate(slide.moves):
+            actor = actors.get(move.actor)
+            if not move.param or actor is None:
+                continue  # an unknown actor is reported by ``_check_actor``
+            where = f"slides[{index}].moves[{j}].param"
+            if actor.kind != "layer" or not isinstance(shot.scene, LayerScene):
+                issues.error(file, where, f'actor "{actor.id}" is not a layer: it takes no param')
+                continue
+            layer = shot.scene.layers[actor.layer_index]
+            fields = {f.name for f in dataclasses.fields(layer)}
+            for name in move.param:
+                if name not in fields or not _is_numeric(getattr(layer, name)):
+                    issues.error(
+                        file,
+                        f"{where}.{name}",
+                        f'actor "{actor.id}": {type(layer).__name__} has no numeric field "{name}"',
+                    )
     return issues.items
 
 
@@ -683,6 +719,7 @@ def _report_part(
 
 
 __all__ = [
-    "build_actors", "check_part_actors", "check_shot_slides", "parse_moves", "parse_shots",
-    "plain_shot_id", "shift_actors", "split_layer_ids", "with_part_actors",
+    "build_actors", "check_param_fields", "check_part_actors", "check_shot_slides",
+    "parse_moves", "parse_shots", "plain_shot_id", "shift_actors", "split_layer_ids",
+    "with_part_actors",
 ]  # fmt: skip
