@@ -57,6 +57,7 @@ from history_shorts.scene.boat import CREW_COUNT_ERROR, MAX_CREW, crew_placement
 from history_shorts.scene.people import placed_characters
 from history_shorts.scene.templates import expand
 from history_shorts.script_config import SlideAction, slide_duration
+from history_shorts.shots.parse import check_part_actors
 from history_shorts.text import (
     VIETNAMESE_CHARSET,
     TextFitError,
@@ -95,6 +96,7 @@ def check_all(script: Script, theme: Theme) -> list[Issue]:
     _check_characters(script, theme, issues)
     _check_actions(script, theme, issues)
     _check_artwork(script, theme, issues)
+    issues.items.extend(check_part_actors(script, library_for(theme), theme.palette))
     return issues.items
 
 
