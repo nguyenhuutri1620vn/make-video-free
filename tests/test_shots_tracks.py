@@ -1,0 +1,199 @@
+"""M14: pure actor, param and camera tracks."""
+
+from __future__ import annotations
+
+import math
+from types import MappingProxyType
+from typing import Any
+
+import pytest
+
+from history_shorts.config import AnimationSpec
+from history_shorts.layout import REGIONS
+from history_shorts.scene_config import LayerScene
+from history_shorts.shots.model import (
+    CAMERA,
+    ActorSpec,
+    CameraView,
+    Move,
+    Shot,
+    Transform,
+)
+from history_shorts.shots.timeline import AbsMove, ShotSpan
+from history_shorts.shots.tracks import (
+    actor_at,
+    arc_point,
+    camera_at,
+    param_at,
+    screen_speed,
+    to_screen,
+)
+
+SPEC = AnimationSpec()
+VISUAL = REGIONS["visual"]
+
+
+def _actor(x: float = 100.0, y: float = 700.0, id_: str = "a") -> ActorSpec:
+    return ActorSpec(id_, "layer", 0, None, Transform(x, y), "mid")
+
+
+def _move(actor: str, at: float, dur: float, **kw: Any) -> Move:
+    kw.setdefault("ease", "linear")
+    to = kw.pop("to", {})
+    param = kw.pop("param", {})
+    return Move(actor, at, dur, to=MappingProxyType(to), param=MappingProxyType(param), **kw)
+
+
+def _span(
+    actors: list[ActorSpec], moves: list[Move], end: float = 10.0, camera: CameraView | None = None
+) -> ShotSpan:
+    shot = Shot("s", LayerScene(()), tuple(actors), camera or CameraView())
+    abs_moves = tuple(AbsMove(m, m.at, min(m.at + m.dur, end)) for m in moves)
+    return ShotSpan(shot, 0.0, end, (0,), (0.0,), abs_moves, 0.0)
+
+
+def test_actor_holds_rest_before_first_move() -> None:
+    a = _actor()
+    span = _span([a], [_move("a", 2.0, 1.0, to={"x": 300})])
+    assert actor_at(span, a, 1.0, SPEC) == a.rest
+
+
+def test_actor_holds_target_after_move() -> None:
+    a = _actor()
+    span = _span([a], [_move("a", 1.0, 1.0, to={"x": 300, "opacity": 0.5})])
+    r = actor_at(span, a, 5.0, SPEC)
+    assert (r.x, r.y, r.opacity) == (300, 700, 0.5)
+    mid = actor_at(span, a, 1.5, SPEC)
+    assert mid.x == pytest.approx(200)
+
+
+def test_moves_chain_from_previous_target() -> None:
+    a = _actor()
+    span = _span(
+        [a],
+        [_move("a", 0.0, 1.0, to={"x": 300}), _move("a", 1.0, 1.0, to={"x": 500, "scale": 2})],
+    )
+    r = actor_at(span, a, 1.5, SPEC)
+    assert r.x == pytest.approx(400) and r.scale == pytest.approx(1.5)
+
+
+def test_arc_passes_through_endpoints() -> None:
+    p0, p1 = (0.0, 0.0), (100.0, 0.0)
+    assert arc_point(p0, p1, 0.5, 0.0) == pytest.approx(p0)
+    assert arc_point(p0, p1, 0.5, 1.0) == pytest.approx(p1)
+    # control point sits perpendicular to the chord, so the mid-curve bows off the line
+    mid = arc_point(p0, p1, 0.5, 0.5)
+    assert mid[0] == pytest.approx(50) and mid[1] == pytest.approx(25)
+
+
+def test_arc_bend_zero_is_line() -> None:
+    p0, p1 = (10.0, 20.0), (110.0, 70.0)
+    for u in (0.0, 0.25, 0.7, 1.0):
+        x, y = arc_point(p0, p1, 0.0, u)
+        assert (x, y) == pytest.approx((10 + 100 * u, 20 + 50 * u))
+
+
+def test_arc_move_follows_arc() -> None:
+    a = _actor(0, 0)
+    span = _span([a], [_move("a", 0.0, 1.0, to={"x": 100, "y": 0}, path="arc", bend=0.5)])
+    r = actor_at(span, a, 0.5, SPEC)
+    assert (r.x, r.y) == pytest.approx((50, 25))
+
+
+def test_zero_length_move_jumps() -> None:
+    a = _actor()
+    span = _span([a], [_move("a", 2.0, 0.0, to={"x": 900, "mirror": -1})])
+    assert actor_at(span, a, 1.99, SPEC).x == 100
+    r = actor_at(span, a, 2.0, SPEC)
+    assert r.x == 900 and r.mirror == -1
+
+
+def test_mirror_switches_at_half() -> None:
+    a = _actor()
+    span = _span([a], [_move("a", 0.0, 1.0, to={"mirror": -1})])
+    assert actor_at(span, a, 0.4, SPEC).mirror == 1
+    assert actor_at(span, a, 0.6, SPEC).mirror == -1
+
+
+def test_other_actors_and_action_moves_ignored() -> None:
+    a, b = _actor(), _actor(id_="b")
+    span = _span(
+        [a, b],
+        [_move("b", 0.0, 1.0, to={"x": 900}), _move("a", 0.0, 1.0, action="wave")],
+    )
+    assert actor_at(span, a, 5.0, SPEC) == a.rest
+
+
+def test_param_interpolates_with_ease() -> None:
+    a = _actor()
+    span = _span([a], [_move("a", 0.0, 2.0, ease="in", param={"sway": 1.0})])
+    assert param_at(span, "a", 1.0, SPEC)["sway"] == pytest.approx(0.125)
+    assert param_at(span, "a", 3.0, SPEC)["sway"] == 1.0
+    assert param_at(span, "other", 1.0, SPEC) == {}
+
+
+def test_camera_defaults_to_shot_view() -> None:
+    view = CameraView(1.5, (300.0, 800.0))
+    span = _span([_actor()], [], camera=view)
+    assert camera_at(span, 3.0, SPEC, {}) == view
+
+
+def test_default_view_is_identity() -> None:
+    assert to_screen(CameraView(), (123.0, 456.0)) == pytest.approx((123.0, 456.0))
+    view = CameraView(2.0, (300.0, 600.0))
+    assert to_screen(view, (300.0, 600.0)) == pytest.approx((540.0, 720.0))
+    assert to_screen(view, (400.0, 600.0)) == pytest.approx((740.0, 720.0))
+
+
+def test_camera_to_move_zoom_and_center() -> None:
+    span = _span([], [_move(CAMERA, 1.0, 2.0, to={"scale": 2.0, "x": 640})])
+    v = camera_at(span, 2.0, SPEC, {})
+    assert v.zoom == pytest.approx(1.5) and v.center == pytest.approx((590, 720))
+
+
+def test_camera_follow_keeps_actor_in_visual_region() -> None:
+    a = _actor(200, 600)
+    moves = [
+        _move("a", 0.0, 8.0, to={"x": 900, "y": 1000}),
+        _move(CAMERA, 1.0, 3.0, ease="in_out", follow="a"),
+    ]
+    span = _span([a], moves, end=10.0, camera=CameraView(1.3, (540.0, 720.0)))
+    actors = {a.id: a}
+    for k in range(30):
+        t = k * 10.0 / 29
+        pos = actor_at(span, a, t, SPEC)
+        _, sy = to_screen(camera_at(span, t, SPEC, actors), (pos.x, pos.y))
+        assert VISUAL.y0 <= sy <= VISUAL.y1, (t, sy)
+
+
+def test_camera_follow_locks_on_actor_after_move() -> None:
+    a = _actor(300, 500)
+    span = _span([a], [_move(CAMERA, 0.0, 1.0, follow="a")])
+    v = camera_at(span, 2.0, SPEC, {"a": a})
+    assert v.center == pytest.approx((300, 500))
+
+
+def test_screen_speed_px_per_frame() -> None:
+    a = _actor(0, 700)
+    span = _span([a], [_move("a", 0.0, 1.0, to={"x": 300})])
+    assert screen_speed(span, a, 0.5, SPEC, 30) == pytest.approx(10.0)
+    assert screen_speed(span, a, 5.0, SPEC, 30) == 0.0
+
+
+def test_tracks_are_pure() -> None:
+    a = _actor()
+    span = _span(
+        [a],
+        [
+            _move("a", 0.0, 2.0, to={"x": 300}, param={"p": 2.0}),
+            _move(CAMERA, 0.0, 2.0, follow="a"),
+        ],
+    )
+    for fn in (
+        lambda: actor_at(span, a, 1.0, SPEC),
+        lambda: param_at(span, "a", 1.0, SPEC),
+        lambda: camera_at(span, 1.0, SPEC, {"a": a}),
+        lambda: screen_speed(span, a, 1.0, SPEC, 30),
+    ):
+        assert fn() == fn()
+    assert math.isclose(actor_at(span, a, 1.0, SPEC).x, actor_at(span, a, 1.0, SPEC).x)
