@@ -257,3 +257,32 @@ def test_unknown_shot_and_unused_shot(tmp_script: ScriptFactory) -> None:
         tmp_script, [{"title": "A", "scene": {"layers": [dict(ART)]}}], {"dig": _shot()}
     )
     assert any("dig" in w.path for w in warnings)
+
+
+def test_part_actor_on_non_artwork_layer_is_error(tmp_script: ScriptFactory) -> None:
+    shot = {"scene": {"layers": [{"type": "sun", "id": "sky"}]}}
+    slides = [{"title": "A", "shot": "dig", "moves": [{"actor": "sky.p1", "to": {"x": 1}}]}]
+    text = _errors(tmp_script, slides, {"dig": shot})
+    assert "slides[0].moves[0].actor" in text and "sky" in text
+
+
+def _checked(tmp_script: ScriptFactory, theme: Any, shot: dict[str, Any]) -> list[Any]:
+    from history_shorts.checks import check_all
+
+    script, _ = _load(tmp_script, [{"title": "A", "shot": "dig"}], {"dig": shot})
+    return [i for i in check_all(script, theme) if i.severity == "error"]
+
+
+def test_unknown_artwork_in_shot_scene_is_error(tmp_script: ScriptFactory, theme: Any) -> None:
+    shot = {"scene": {"layers": [{"type": "artwork", "name": "no_such_art", "x": 1, "y": 2}]}}
+    found = _checked(tmp_script, theme, shot)
+    assert [i.path for i in found] == ["shots.dig.scene.layers[0].name"]
+    assert "no_such_art" in found[0].message
+
+
+def test_overlapping_figures_in_shot_scene_are_error(tmp_script: ScriptFactory, theme: Any) -> None:
+    back = {"role": "general", "x": 540, "baseline": 1100, "height": 475}
+    front = {"role": "leader", "x": 540, "baseline": 1106, "height": 700}
+    shot = {"scene": {"template": "group", "characters": [back, front]}}
+    found = [i for i in _checked(tmp_script, theme, shot) if "covers the head" in i.message]
+    assert [i.path for i in found] == ["shots.dig.scene.characters[1]"]

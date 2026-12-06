@@ -525,7 +525,13 @@ def with_part_actors(shots: Mapping[str, Shot], slides: Sequence[Any]) -> dict[s
         for move in slide.moves:
             layer_id, _, part = move.actor.partition(".")
             owner = have.get(layer_id)
-            if part and owner is not None and owner.kind == "layer" and move.actor not in have:
+            if (
+                part
+                and owner is not None
+                and owner.kind == "layer"
+                and _is_artwork(shot, owner)
+                and move.actor not in have
+            ):
                 spec = ActorSpec(
                     move.actor, "part", owner.layer_index, part, Transform(0.0, 0.0), owner.depth
                 )
