@@ -101,17 +101,21 @@ def actor_at(span: ShotSpan, actor: ActorSpec, t: float, spec: AnimationSpec) ->
     return cur
 
 
-def param_at(span: ShotSpan, actor_id: str, t: float, spec: AnimationSpec) -> Mapping[str, float]:
-    """Animated parameters of ``actor_id`` at ``t``. A parameter appears once a move for it
-    has started; during its first move it eases from 0.0."""
-    values: dict[str, float] = {}
-    for m in _moves_of(span, actor_id):
+def param_at(
+    span: ShotSpan, actor_id: str, t: float, spec: AnimationSpec, base: Mapping[str, float]
+) -> Mapping[str, float]:
+    """Animated parameters of ``actor_id`` at ``t``. ``base`` holds the layer's own field
+    values; every parameter named by a move starts from its base value, so the result is
+    complete (base values before the first move) at every ``t``."""
+    moves = _moves_of(span, actor_id)
+    values: dict[str, float] = {n: base[n] for m in moves for n in m.move.param}
+    for m in moves:
         u = _progress(m, t)
         if u is None:
             break
         e = ease(m.move.ease, u, spec)
         for name, target in m.move.param.items():
-            values[name] = _mix(values.get(name, 0.0), target, e)
+            values[name] = _mix(values[name], target, e)
     return values
 
 

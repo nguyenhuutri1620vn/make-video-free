@@ -127,9 +127,24 @@ def test_other_actors_and_action_moves_ignored() -> None:
 def test_param_interpolates_with_ease() -> None:
     a = _actor()
     span = _span([a], [_move("a", 0.0, 2.0, ease="in", param={"sway": 1.0})])
-    assert param_at(span, "a", 1.0, SPEC)["sway"] == pytest.approx(0.125)
-    assert param_at(span, "a", 3.0, SPEC)["sway"] == 1.0
-    assert param_at(span, "other", 1.0, SPEC) == {}
+    base = {"sway": 0.0, "other": 5.0}
+    assert param_at(span, "a", 1.0, SPEC, base)["sway"] == pytest.approx(0.125)
+    assert param_at(span, "a", 3.0, SPEC, base)["sway"] == 1.0
+    assert param_at(span, "other", 1.0, SPEC, base) == {}
+
+
+def test_param_starts_from_layer_value() -> None:
+    a = _actor()
+    span = _span([a], [_move("a", 1.0, 2.0, param={"pit": 1.0})])
+    base = {"pit": 0.6}
+    assert param_at(span, "a", 0.5, SPEC, base) == {"pit": 0.6}
+    assert param_at(span, "a", 1.0, SPEC, base)["pit"] == pytest.approx(0.6)
+    assert param_at(span, "a", 3.0, SPEC, base)["pit"] == 1.0
+
+
+def test_arc_negative_bend_bows_the_other_way() -> None:
+    mid = arc_point((0.0, 0.0), (100.0, 0.0), -0.5, 0.5)
+    assert mid[0] == pytest.approx(50) and mid[1] == pytest.approx(-25)
 
 
 def test_camera_defaults_to_shot_view() -> None:
@@ -189,11 +204,15 @@ def test_tracks_are_pure() -> None:
             _move(CAMERA, 0.0, 2.0, follow="a"),
         ],
     )
-    for fn in (
-        lambda: actor_at(span, a, 1.0, SPEC),
-        lambda: param_at(span, "a", 1.0, SPEC),
-        lambda: camera_at(span, 1.0, SPEC, {"a": a}),
-        lambda: screen_speed(span, a, 1.0, SPEC, 30),
-    ):
-        assert fn() == fn()
-    assert math.isclose(actor_at(span, a, 1.0, SPEC).x, actor_at(span, a, 1.0, SPEC).x)
+    base = {"p": 1.0}
+    calls = (
+        lambda t: actor_at(span, a, t, SPEC),
+        lambda t: param_at(span, "a", t, SPEC, base),
+        lambda t: camera_at(span, t, SPEC, {"a": a}),
+        lambda t: screen_speed(span, a, t, SPEC, 30),
+    )
+    for fn in calls:
+        first = fn(1.0)
+        fn(0.2)  # an interleaved call at another time must not change later results
+        assert fn(1.0) == first
+    assert base == {"p": 1.0}
