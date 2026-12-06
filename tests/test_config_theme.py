@@ -311,6 +311,22 @@ def test_theme_animation_defaults() -> None:
     assert (a.blur_speed_px, a.blur_samples, a.walk_bob, a.walk_step_s) == (18.0, 5, 0.015, 0.45)
     assert (a.text_fade_s, a.dissolve_s, a.match_s, a.follow_s) == (0.25, 0.5, 0.8, 0.45)
     assert a.camera_ease == "in_out"
+    assert (a.match_fill, a.match_fade_from, a.match_fade_to) == (0.9, 0.3, 0.7)
+
+
+@pytest.mark.parametrize(
+    ("block", "where"),
+    [
+        ({"match_fill": 1.5}, "animation.match_fill"),
+        ({"match_fade_from": -0.1}, "animation.match_fade_from"),
+        ({"match_fade_from": 0.6, "match_fade_to": 0.5}, "animation.match_fade_to"),
+    ],
+)
+def test_theme_animation_match_ranges(
+    tmp_theme: TmpTheme, block: dict[str, Any], where: str
+) -> None:
+    msgs = _messages(_edit(tmp_theme, lambda d: d.update(animation=block)))
+    assert any(where in m for m in msgs)
 
 
 def test_theme_animation_rejects_negative_blur_samples(tmp_theme: TmpTheme) -> None:

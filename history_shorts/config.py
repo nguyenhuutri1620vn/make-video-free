@@ -245,6 +245,9 @@ class AnimationSpec:
     match_s: float = 0.8
     follow_s: float = 0.45
     camera_ease: str = "in_out"
+    match_fill: float = 0.9  # share of the visual region a matched actor's box fills
+    match_fade_from: float = 0.3  # the match cross-fade runs over this share of the overlap
+    match_fade_to: float = 0.7
 
 
 @dataclass(frozen=True, slots=True)
@@ -807,6 +810,9 @@ ANIMATION_KEYS = (
     "match_s",
     "follow_s",
     "camera_ease",
+    "match_fill",
+    "match_fade_from",
+    "match_fade_to",
 )
 
 
@@ -814,6 +820,10 @@ def _parse_animation(ctx: Ctx, data: Mapping[str, Any]) -> AnimationSpec:
     """The optional ``animation`` block (M14)."""
     obj = ctx.section(data, "animation", ANIMATION_KEYS)
     an, d = ctx.at("animation"), AnimationSpec()
+    fade_from = an.num(obj, "match_fade_from", default=d.match_fade_from, lo=0, hi=1)
+    fade_to = an.num(obj, "match_fade_to", default=d.match_fade_to, lo=0, hi=1)
+    if fade_to <= fade_from:
+        an.at("match_fade_to").error(f"must be greater than match_fade_from ({fade_from:g})")
     return AnimationSpec(
         back_overshoot=an.num(obj, "back_overshoot", default=d.back_overshoot, lo=0, hi=0.5),
         anticipation=an.num(obj, "anticipation", default=d.anticipation, lo=0, hi=0.5),
@@ -827,6 +837,9 @@ def _parse_animation(ctx: Ctx, data: Mapping[str, Any]) -> AnimationSpec:
         match_s=an.num(obj, "match_s", default=d.match_s, lo=0.05, hi=5),
         follow_s=an.num(obj, "follow_s", default=d.follow_s, lo=0.05, hi=5),
         camera_ease=an.choice(obj, "camera_ease", EASE_NAMES, default=d.camera_ease),
+        match_fill=an.num(obj, "match_fill", default=d.match_fill, lo=0.1, hi=1),
+        match_fade_from=fade_from,
+        match_fade_to=fade_to,
     )
 
 

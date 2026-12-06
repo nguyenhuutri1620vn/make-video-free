@@ -9,8 +9,9 @@ B.start a frame is shot A's own.
 - ``cut``: B only.
 - ``dissolve``: A cross-fades into B over the whole overlap.
 - ``match``: A has pushed in on ``from_actor`` by the join and B opens on ``to_actor`` and
-  pulls back (``ShotFrames`` adds that camera); the pictures cross-fade over the middle 40 %
-  of the overlap, while both actors fill the view.
+  holds it until the cross-fade ends, then pulls back (``ShotFrames`` adds that camera); the
+  pictures cross-fade between ``match_fade_from`` and ``match_fade_to`` of the overlap
+  (0.3 to 0.7 by default), while both actors fill the view.
 - ``follow``: A slides out and B slides in along ``direction`` (the way the picture moves:
   ``left`` sends A out to the left), eased with ``camera_ease``, motion-blurred by averaging
   ``blur_samples`` sub-frame offsets of the two pictures.
@@ -28,15 +29,13 @@ from history_shorts.config import AnimationSpec, Theme
 from history_shorts.errors import Issue
 from history_shorts.layout import REGIONS
 from history_shorts.shots.bake import BakedShot
-from history_shorts.shots.composite import ShotFrames, depth_view
+from history_shorts.shots.composite import ShotFrames, clip_visual, depth_view
 from history_shorts.shots.easing import Ease, ease
 from history_shorts.shots.model import Direction, ShotTransition
 from history_shorts.shots.timeline import EPS, ShotSpan
 from history_shorts.shots.tracks import actor_at, camera_at, to_screen
 
 _VISUAL: Final = REGIONS["visual"]
-MATCH_FADE_START: Final = 0.3  # the match cross-fade runs over the middle 40 % of the overlap
-MATCH_FADE_SPAN: Final = 0.4
 _STEP: Final[dict[str, tuple[int, int]]] = {
     "left": (-1, 0),
     "right": (1, 0),
@@ -49,11 +48,6 @@ _AT_START: Final = 1e-9  # a time this close after a shot start belongs to that 
 def _progress(b: ShotFrames, t: float) -> float:
     overlap = b.span.overlap_in
     return min(max((t - b.span.start) / overlap, 0.0), 1.0)
-
-
-def _clip_visual(ctx: cairo.Context[cairo.ImageSurface]) -> None:
-    ctx.rectangle(_VISUAL.x0, _VISUAL.y0, _VISUAL.x1 - _VISUAL.x0, _VISUAL.y1 - _VISUAL.y0)
-    ctx.clip()
 
 
 def _paint_shifted(
@@ -78,13 +72,13 @@ def _paint_shifted(
 def _follow(
     a: ShotFrames, b: ShotFrames, t: float, direction: Direction, spec: AnimationSpec
 ) -> cairo.ImageSurface:
-    out = b.picture(t)
     pa, pb = a.picture(t), b.picture(t)
+    out = pb  # drawn onto: the moved pictures are gathered in a group first
     sx, sy = _STEP[direction]
     length = (_VISUAL.x1 - _VISUAL.x0) if sx else (_VISUAL.y1 - _VISUAL.y0)
     n = max(spec.blur_samples, 1)
     ctx = cairo.Context(out)
-    _clip_visual(ctx)
+    clip_visual(ctx)
     ctx.push_group()
     ctx.set_operator(cairo.OPERATOR_ADD)
     for i in range(n):
@@ -107,15 +101,25 @@ def join_picture(
     if kind.kind == "cut" or b.span.overlap_in <= 0:
         return b.picture(t)
     if kind.kind == "follow":
-        return _follow(a, b, t, kind.direction or "left", spec)
+        if kind.direction is None:  # parse reports it; never guess a direction
+            raise ValueError(f'follow into shot "{b.span.shot.id}" has no direction')
+        return _follow(a, b, t, kind.direction, spec)
     u = _progress(b, t)
-    w = u if kind.kind == "dissolve" else (u - MATCH_FADE_START) / MATCH_FADE_SPAN
+    if kind.kind == "dissolve":
+        w = u
+    else:
+        span = max(spec.match_fade_to - spec.match_fade_from, 1e-9)
+        w = (u - spec.match_fade_from) / span
     w = min(max(w, 0.0), 1.0)
-    out = b.picture(t)
-    if w >= 1:
+    if w >= 1:  # A is gone
+        return b.picture(t)
+    if w <= 0:  # B shows only outside the visual region
+        out = a.picture(t)
+        b.paint_outside(out, t)
         return out
+    out = b.picture(t)
     ctx = cairo.Context(out)
-    _clip_visual(ctx)
+    clip_visual(ctx)
     ctx.set_source_surface(a.picture(t), 0, 0)
     ctx.paint_with_alpha(1 - w)  # both pictures are opaque: A (1 - w) + B w
     out.flush()
@@ -216,6 +220,6 @@ def match_issues(spans: Sequence[ShotSpan], theme: Theme, file: str) -> list[Iss
 
 
 __all__ = [
-    "MATCH_FADE_SPAN", "MATCH_FADE_START", "frame_at", "frame_count", "join_picture",
+    "frame_at", "frame_count", "join_picture",
     "match_issues", "open_shots",
 ]  # fmt: skip

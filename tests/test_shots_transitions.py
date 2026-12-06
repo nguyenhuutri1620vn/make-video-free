@@ -153,15 +153,21 @@ def test_match_pushes_in_then_cross_fades_while_filled(built: Any, theme: Any) -
     home = a.camera(span.start - ov - 0.1)
     assert a.camera(span.start).zoom > home.zoom * 1.5  # A has pushed in by the join
     assert a.camera(span.start + ov).zoom == a.camera(span.start).zoom  # and holds there
-    assert b.camera(span.start).zoom > 1.5  # B opens on its actor
-    assert b.camera(span.start + ov) == span.shot.camera  # and pulls back to its own view
+    spec = theme.animation
+    opening = b.camera(span.start)
+    assert opening.zoom > 1.5  # B opens on its actor
+    hold = span.start + spec.match_fade_to * ov
+    assert b.camera(hold) == opening  # and holds it until the cross-fade ends (R16)
+    assert b.camera(span.start + spec.match_fade_from * ov) == opening
+    assert span.shot.camera.zoom < b.camera((hold + span.start + ov) / 2).zoom < opening.zoom
+    assert b.camera(span.start + ov) == span.shot.camera  # then pulls back to its own view
     # the match camera acts inside the visual region only
     outside = np.ones((CANVAS_H, CANVAS_W), dtype=bool)
     outside[VISUAL.y0 : VISUAL.y1, VISUAL.x0 : VISUAL.x1] = False
     for shot, t0, t1 in ((a, span.start - ov - 0.1, span.start), (b, span.start, span.start + ov)):
         assert np.array_equal(_bgr(shot.picture(t0))[outside], _bgr(shot.picture(t1))[outside])
     trans = span.shot.transition
-    early = span.start + 0.25 * ov  # before the middle 40 %: A only
+    early = span.start + 0.25 * ov  # before the cross-fade: A only
     v = (slice(VISUAL.y0, VISUAL.y1), slice(VISUAL.x0, VISUAL.x1))
     assert np.array_equal(
         _bgr(join_picture(a, b, early, trans, theme.animation))[v], _bgr(a.picture(early))[v]
@@ -220,3 +226,37 @@ def test_text_fades_from_previous_shot_only_through_a_join(built: Any, kind: str
     settled = _rgb(b.frame(spans[1].start + 1.0)).astype(int)
     changed = np.abs(frame - settled).sum(-1)[only_lead] > 30
     assert changed.any() == (kind != "cut")
+
+
+@pytest.mark.parametrize(
+    ("kind", "share", "renders"),
+    [
+        ("cut", 0.5, (0, 1)),
+        ("dissolve", 0.5, (1, 1)),
+        ("match", 0.1, (1, 0)),  # before the cross-fade: A only (B paints outside the region)
+        ("match", 0.5, (1, 1)),
+        ("match", 0.9, (0, 1)),  # after it: B only
+        ("follow", 0.5, (1, 1)),
+    ],
+)
+def test_each_join_frame_renders_each_shot_at_most_once(
+    built: Any,
+    theme: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    share: float,
+    renders: tuple[int, int],
+) -> None:
+    _, spans, (a, b) = built(kind)
+    span = spans[1]
+    t = span.start + share * max(span.overlap_in, 0.1)
+    counts: dict[int, int] = {id(a): 0, id(b): 0}
+    picture = ShotFrames.picture
+
+    def counted(self: ShotFrames, at: float) -> Any:
+        counts[id(self)] += 1
+        return picture(self, at)
+
+    monkeypatch.setattr(ShotFrames, "picture", counted)
+    join_picture(a, b, t, span.shot.transition, theme.animation)
+    assert (counts[id(a)], counts[id(b)]) == renders

@@ -242,7 +242,7 @@ def test_camera_join_pulls_back_to_shot_view() -> None:
 @pytest.mark.parametrize("factor", [1.0, 0.5])
 def test_fill_view_fits_box_in_visual_region(factor: float) -> None:
     centre, size = (300.0, 800.0), (200.0, 100.0)  # (w, h): width is the binding side
-    view = fill_view(centre, size, factor, 1.0)
+    view = fill_view(centre, size, factor, 1.0, CameraView())
     plane = CameraView(
         1 + (view.zoom - 1) * factor,
         (540 + (view.center[0] - 540) * factor, 720 + (view.center[1] - 720) * factor),
@@ -250,4 +250,9 @@ def test_fill_view_fits_box_in_visual_region(factor: float) -> None:
     sx, sy = to_screen(plane, centre)
     assert (sx, sy) == pytest.approx(((VISUAL.x0 + VISUAL.x1) / 2, (VISUAL.y0 + VISUAL.y1) / 2))
     assert plane.zoom * size[0] == pytest.approx(VISUAL.x1 - VISUAL.x0)
-    assert fill_view(centre, (5000.0, 5000.0), factor, 1.0).zoom == pytest.approx(1.0)
+    assert fill_view(centre, (5000.0, 5000.0), factor, 1.0, CameraView()).zoom == pytest.approx(1.0)
+
+
+def test_fill_view_of_a_fixed_plane_is_the_shot_camera() -> None:
+    own = CameraView(1.3, (500.0, 700.0))
+    assert fill_view((300.0, 800.0), (200.0, 100.0), 0.0, 0.9, own) == own

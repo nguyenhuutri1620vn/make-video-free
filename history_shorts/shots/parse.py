@@ -711,7 +711,11 @@ def _check_transitions(issues: Issues, file: str, script: Script, order: Sequenc
                 issues.warning(file, where, "the first shot has no previous shot (ignored)")
             continue
         previous = {a.id for a in script.shots[order[position - 1]].actors}
-        if transition.kind == "match" and transition.from_actor not in previous:
+        if (
+            transition.kind == "match"
+            and transition.from_actor is not None  # a missing "from" is reported at parse
+            and transition.from_actor not in previous
+        ):
             issues.error(
                 file,
                 f"{where}.from",

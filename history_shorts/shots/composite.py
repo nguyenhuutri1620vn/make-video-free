@@ -132,9 +132,18 @@ def _paint(
     ctx.restore()
 
 
-def _clip_visual(ctx: cairo.Context[cairo.ImageSurface]) -> None:
+def clip_visual(ctx: cairo.Context[cairo.ImageSurface], outside: bool = False) -> None:
+    """Clip ``ctx`` to the visual region of the canvas, or to everything outside it."""
+    matrix, rule = ctx.get_matrix(), ctx.get_fill_rule()
+    ctx.identity_matrix()
+    ctx.new_path()
+    if outside:
+        ctx.rectangle(0, 0, CANVAS_W, CANVAS_H)
+        ctx.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
     ctx.rectangle(_VISUAL.x0, _VISUAL.y0, _VISUAL.x1 - _VISUAL.x0, _VISUAL.y1 - _VISUAL.y0)
     ctx.clip()
+    ctx.set_fill_rule(rule)
+    ctx.set_matrix(matrix)
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,18 +263,22 @@ class ShotFrames:
         (h, w), (ax, ay) = placed.size, placed.anchor
         centre = (pose.x + flip * s * (w / 2 - ax), pose.y + s * (h / 2 - ay))
         factor = self.theme.living.zoom_factor[actor.depth]
-        return fill_view(centre, (w * s, h * s), factor)
+        own = camera_at(self.span, t, self.spec, self.actors)
+        return fill_view(centre, (w * s, h * s), factor, self.spec.match_fill, own)
 
     def _joins(self, outgoing: ShotSpan | None) -> tuple[CameraJoin, ...]:
-        """The automatic camera of ``match`` joins: pull back from the entering actor over
-        the first ``overlap_in``; push in on the leaving actor over this shot's last
-        ``overlap_in`` (holding it while the shot runs on into the next)."""
+        """The automatic camera of ``match`` joins (ruling R16). Entering: hold the entering
+        actor's fill view until the cross-fade ends (``match_fade_to`` of ``overlap_in``),
+        then pull back to the shot's camera by the end of the overlap. Leaving: push in on the
+        leaving actor over this shot's last ``overlap_in`` and hold it while the shot runs on
+        into the next."""
         joins: list[CameraJoin] = []
-        entry, start = self.span.shot.transition, self.span.start
-        if entry.kind == "match" and self.span.overlap_in > 0:
+        entry, start, ov_in = self.span.shot.transition, self.span.start, self.span.overlap_in
+        if entry.kind == "match" and ov_in > 0:
             view = self._fill(entry.to_actor, start)
             if view is not None:
-                joins.append(CameraJoin(start, start + self.span.overlap_in, view, into=False))
+                hold = start + self.spec.match_fade_to * ov_in
+                joins.append(CameraJoin(hold, start + ov_in, view, into=False))
         if outgoing is not None and outgoing.shot.transition.kind == "match":
             end, ov = self.span.end, outgoing.overlap_in
             view = self._fill(outgoing.shot.transition.from_actor, end)
@@ -329,14 +342,32 @@ class ShotFrames:
         own = camera_at(self.span, t, self.spec, self.actors)
         if view == own:
             self._draw_scene(ctx, view, t)
-        else:
-            self._draw_scene(ctx, own, t, actors=False)  # actors are clipped to the region
+        else:  # each pixel drawn once: the region by the join camera, the rest by its own
             ctx.save()
-            _clip_visual(ctx)
+            clip_visual(ctx)
             self._draw_scene(ctx, view, t)
             ctx.restore()
+            self._draw_outside(ctx, own, t)
         surface.flush()
         return surface
+
+    def paint_outside(self, surface: cairo.ImageSurface, t: float) -> None:
+        """Draw onto ``surface``, outside the visual region only, what ``picture(t)`` shows
+        there (the scene under the shot's own camera; actors never reach it)."""
+        ctx = cairo.Context(surface)
+        self._draw_outside(ctx, camera_at(self.span, t, self.spec, self.actors), t)
+        surface.flush()
+
+    def _draw_outside(
+        self, ctx: cairo.Context[cairo.ImageSurface], own: CameraView, t: float
+    ) -> None:
+        ctx.save()
+        clip_visual(ctx, outside=True)
+        ctx.set_operator(cairo.OPERATOR_CLEAR)  # replaces whatever is there
+        ctx.paint()
+        ctx.set_operator(cairo.OPERATOR_OVER)
+        self._draw_scene(ctx, own, t, actors=False)
+        ctx.restore()
 
     def _draw_scene(
         self,
@@ -402,8 +433,7 @@ class ShotFrames:
     ) -> None:
         surface, placed = self._actor_source(actor, t)
         ctx.save()
-        ctx.identity_matrix()
-        _clip_visual(ctx)
+        clip_visual(ctx)
         samples = self.spec.blur_samples
         speed = screen_speed(self.span, actor, t, self.spec, self.fps, self.joins)
         if samples <= 1 or speed <= self.spec.blur_speed_px:
@@ -488,4 +518,4 @@ class ShotFrames:
         return self.finish_frame(self.picture(t), t)
 
 
-__all__ = ["ShotFrames", "depth_view", "surface_from_rgba", "view_matrix"]
+__all__ = ["ShotFrames", "clip_visual", "depth_view", "surface_from_rgba", "view_matrix"]

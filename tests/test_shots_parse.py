@@ -166,6 +166,17 @@ def test_match_needs_from_and_to(tmp_script: ScriptFactory) -> None:
     assert (t.kind, t.from_actor, t.to_actor) == ("match", "turtle", "gen")
     shots["b"] = _shot(transition={"kind": "match", "from": "ghost", "to": "gen"})
     assert "ghost" in _errors(tmp_script, slides, shots)
+    shots["b"] = _shot(transition={"kind": "match", "to": "gen"})
+    text = _errors(tmp_script, slides, shots)
+    assert "shots.b.transition.from" in text and "None" not in text
+
+
+@pytest.mark.parametrize("raw", ["follow", {"kind": "follow"}])
+def test_follow_needs_a_direction(tmp_script: ScriptFactory, raw: object) -> None:
+    slides = [{"title": "A", "shot": "a"}, {"title": "B", "shot": "b"}]
+    shots = {"a": _shot(), "b": _shot(transition=raw)}
+    text = _errors(tmp_script, slides, shots)
+    assert "shots.b.transition.direction" in text and "None" not in text
 
 
 def test_move_fields(tmp_script: ScriptFactory) -> None:

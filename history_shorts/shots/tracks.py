@@ -31,7 +31,6 @@ Point = tuple[float, float]
 _VISUAL = REGIONS["visual"]
 _SCREEN_CENTRE: Point = ((_VISUAL.x0 + _VISUAL.x1) / 2, (_VISUAL.y0 + _VISUAL.y1) / 2)
 _MIRROR_AT = 0.5  # mirror flips half-way through its move
-MATCH_FILL = 0.9  # share of the visual region a matched actor's box fills
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,14 +45,17 @@ class CameraJoin:
     into: bool
 
 
-def fill_view(centre: Point, size: Point, factor: float, fill: float = MATCH_FILL) -> CameraView:
+def fill_view(
+    centre: Point, size: Point, factor: float, fill: float, own: CameraView
+) -> CameraView:
     """The camera that shows a box of ``size`` (w, h) centred on canvas point ``centre`` at the
     middle of the visual region, as large as fits (``fill`` of it, never below zoom 1), for a
-    plane whose parallax factor is ``factor`` (``composite.depth_view`` inverted)."""
+    plane whose parallax factor is ``factor`` (``composite.depth_view`` inverted). A plane
+    that never moves (``factor`` <= 0) cannot be pushed into: the shot's ``own`` camera."""
     vw, vh = _VISUAL.x1 - _VISUAL.x0, _VISUAL.y1 - _VISUAL.y0
     plane = max(fill * min(vw / max(size[0], 1.0), vh / max(size[1], 1.0)), 1.0)
-    if factor <= 0:  # a plane that never moves: nothing to push into
-        return CameraView()
+    if factor <= 0:
+        return own
     return CameraView(
         1 + (plane - 1) / factor,
         (
