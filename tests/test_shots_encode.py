@@ -18,7 +18,9 @@ from history_shorts.config import load_script
 from history_shorts.errors import FfmpegFailed, Issues, ValidationFailed
 from history_shorts.ffmpeg import FfmpegInfo, find_ffmpeg, probe
 from history_shorts.shots import encode
-from history_shorts.shots.encode import frame_ranges, render_shots
+from history_shorts.shots.encode import frame_ranges, render_shots, total_frames
+from history_shorts.shots.timeline import build_timeline
+from history_shorts.shots.transitions import frame_count
 from history_shorts.video import RenderOptions, partial_path
 
 STUB_INFO = FfmpegInfo(Path("ffmpeg"), Path("ffprobe"), (8, 1))  # never run
@@ -182,8 +184,8 @@ def test_each_segment_starts_on_a_keyframe(renders: Callable[..., Any]) -> None:
         "-show_entries", "frame=key_frame", "-of", "csv=p=0", str(out),
     ]  # fmt: skip
     flags = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.split()
-    keys = [i for i, flag in enumerate(flags) if flag.startswith("1")]
-    assert keys == [0, 15, 30, 45]  # SEGMENT_SECONDS 0.5 at 30 fps
+    keys = {i for i, flag in enumerate(flags) if flag.startswith("1")}
+    assert keys >= {0, 15, 30, 45}  # SEGMENT_SECONDS 0.5 at 30 fps (scene cuts may add more)
 
 
 @pytest.mark.ffmpeg
@@ -226,3 +228,124 @@ def test_failure_leaves_no_partial_and_no_temp(
     assert out.read_bytes() == b"previous"
     assert not partial_path(out).exists()
     assert list(root.iterdir()) == []
+
+
+# ---------------------------------------------------------------- fix round 1
+
+
+@pytest.mark.parametrize("durations", [[1.0, 1.0], [0.4, 2.3], [1 / 3, 2 / 3], [0.7, 0.9]])
+def test_total_frames_agrees_with_the_timeline(
+    tmp_path: Path, theme: Any, durations: list[float]
+) -> None:
+    script = _two_shots(tmp_path / "s")
+    fps = theme.video.fps
+    spans, _ = build_timeline(script, durations, theme.animation, fps)
+    assert frame_count(spans, fps) == total_frames(durations, fps)
+
+
+def test_durations_off_whole_frames_rejected(tmp_path: Path, theme: Any) -> None:
+    # 2 x 1.01 s at 30 fps: the sum rounds to 61 frames, the timeline ends on frame 60
+    script = _two_shots(tmp_path / "s")
+    with pytest.raises(ValueError, match="whole frames"):
+        render_shots(
+            STUB_INFO, script, theme, [1.01, 1.01], RenderOptions(tmp_path / "v.mp4", None), {}
+        )
+
+
+def ffmpeg_under(root: Path) -> list[str]:
+    """Running FFmpeg processes whose command line names a path under ``root``."""
+    listing = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, check=True)
+    return [line for line in listing.stdout.splitlines() if "ffmpeg" in line and str(root) in line]
+
+
+@pytest.fixture
+def temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "tmproot"
+    root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    return root
+
+
+def _after_bake(monkeypatch: pytest.MonkeyPatch, hook: Callable[[Path], None]) -> None:
+    real = encode._bake
+
+    def bake(spans: Any, script: Any, theme: Any, root: Path) -> Any:
+        baked = real(spans, script, theme, root)
+        hook(root)
+        return baked
+
+    monkeypatch.setattr(encode, "_bake", bake)
+
+
+@pytest.mark.ffmpeg
+@requires_ffmpeg
+@pytest.mark.parametrize("jobs", [1, 3])
+def test_sources_changed_during_render_abort_on_both_paths(
+    tmp_path: Path, theme: Any, temp_root: Path, monkeypatch: pytest.MonkeyPatch, jobs: int
+) -> None:
+    script = _two_shots(tmp_path / "s")
+    monkeypatch.setattr(encode, "SEGMENT_SECONDS", 0.1)  # 4 segments: jobs=3 uses workers
+
+    def edit(_: Path) -> None:
+        script.path.write_text(
+            script.path.read_text("utf-8").replace("Thử mã hoá", "Khác"), "utf-8"
+        )
+
+    _after_bake(monkeypatch, edit)
+    out = tmp_path / "v.mp4"
+    with pytest.raises(ValidationFailed) as caught:
+        render_shots(
+            find_ffmpeg(), script, theme, [0.2, 0.2], RenderOptions(out, None, jobs=jobs), {}
+        )
+    assert "changed since the render started" in caught.value.issues.errors[0].message
+    assert caught.value.exit_code == 3
+    assert not out.exists() and list(temp_root.iterdir()) == []
+
+
+@pytest.mark.ffmpeg
+@requires_ffmpeg
+def test_worker_failure_mid_segment_cleans_up(
+    tmp_path: Path, theme: Any, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _two_shots(tmp_path / "s")
+    # segments [0, 21), [21, 42), [42, 60): shot b opens on frame 30, inside the second one
+    monkeypatch.setattr(encode, "SEGMENT_SECONDS", 0.7)
+
+    def corrupt(root: Path) -> None:
+        for npy in (root / "shot_01").glob("*.npy"):
+            npy.write_bytes(b"not an array")
+
+    _after_bake(monkeypatch, corrupt)
+    out = tmp_path / "v.mp4"
+    with pytest.raises(ValueError):
+        render_shots(find_ffmpeg(), script, theme, DURATIONS, RenderOptions(out, None, jobs=3), {})
+    assert not out.exists() and not partial_path(out).exists()
+    assert list(temp_root.iterdir()) == []
+    assert ffmpeg_under(temp_root) == []
+
+
+@pytest.mark.ffmpeg
+@requires_ffmpeg
+def test_ctrl_c_terminates_workers_and_their_ffmpeg(
+    tmp_path: Path, theme: Any, temp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _two_shots(tmp_path / "s")
+    monkeypatch.setattr(encode, "SEGMENT_SECONDS", 0.5)
+    seen: list[list[str]] = []
+
+    def interrupted(futures: Any, **kwargs: Any) -> Any:
+        deadline = time.monotonic() + 60
+        while not list(temp_root.glob("*/segment_*.log")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.3)  # the segments' FFmpeg are running now
+        seen.append(ffmpeg_under(temp_root))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(encode, "wait", interrupted)
+    out = tmp_path / "v.mp4"
+    with pytest.raises(KeyboardInterrupt):
+        render_shots(find_ffmpeg(), script, theme, DURATIONS, RenderOptions(out, None, jobs=3), {})
+    assert seen and seen[0], "no FFmpeg was running when Ctrl-C came"
+    assert ffmpeg_under(temp_root) == []
+    assert not out.exists() and not partial_path(out).exists()
+    assert list(temp_root.iterdir()) == []

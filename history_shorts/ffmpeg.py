@@ -445,8 +445,9 @@ def rawvideo_segment_cmd(
 ) -> list[str]:
     """Encode RGB24 1080x1920 frames read from stdin into one silent H.264 segment (M14).
 
-    ``gop`` (``-g``, the segment's frame count) with ``-force_key_frames 0`` makes the first
-    frame the only keyframe, so segments join exactly by stream copy. ``threads`` fixes
+    ``-force_key_frames 0`` makes the first frame a keyframe, which is all a stream-copy join
+    needs; ``gop`` (``-g``, the segment's frame count) adds no periodic keyframes, though
+    x264's scene-cut detection may add some inside (harmless to the join). ``threads`` fixes
     libx264's thread count: its output depends on it, so a fixed value keeps the video the
     same for any number of parallel segments.
     """
@@ -755,7 +756,7 @@ def run_piped(cmd: list[str], chunks: Iterable[bytes], log: Path, *, verbose: bo
     """
     if verbose:
         logger.debug("running: %s", shlex.join(cmd))
-    with log.open("wb") as err:
+    with log.open("wb") as err, contextlib.closing(_Closer(chunks)):
         try:
             proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err
@@ -776,6 +777,19 @@ def run_piped(cmd: list[str], chunks: Iterable[bytes], log: Path, *, verbose: bo
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         tail = "\n".join(lines[-STDERR_TAIL_LINES:]) or "stopped reading its input"
         raise FfmpegFailed(cmd, tail)
+
+
+class _Closer:
+    """Closes ``chunks`` when it is a generator, so its ``finally`` blocks run at once even
+    when the pipe broke or an exception stopped the writing."""
+
+    def __init__(self, chunks: Iterable[bytes]) -> None:
+        self.chunks = chunks
+
+    def close(self) -> None:
+        close = getattr(self.chunks, "close", None)
+        if callable(close):
+            close()
 
 
 def _feed(stdin: IO[bytes], chunks: Iterable[bytes]) -> bool:

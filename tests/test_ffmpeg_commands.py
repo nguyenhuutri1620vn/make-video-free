@@ -560,3 +560,18 @@ def test_run_piped_kills_the_process_when_frames_fail(
             _python("import time; time.sleep(30)"), frames(), tmp_path / "e.log", verbose=False
         )
     assert started and started[0].returncode is not None  # killed and reaped
+
+
+def test_run_piped_closes_the_frame_generator_when_the_pipe_breaks(tmp_path: Path) -> None:
+    closed: list[bool] = []
+
+    def frames() -> Any:
+        try:
+            while True:
+                yield b"x" * 65536
+        finally:
+            closed.append(True)
+
+    with pytest.raises(FfmpegFailed):
+        run_piped(_python("import sys; sys.exit(0)"), frames(), tmp_path / "e.log", verbose=False)
+    assert closed == [True]
