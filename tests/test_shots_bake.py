@@ -24,6 +24,7 @@ from history_shorts.shots.timeline import build_timeline
 ScriptFactory = Callable[..., Path]
 FPS = 10
 SUN = {"type": "sun", "x": 300, "y": 420, "r": 70, "id": "sun"}
+RIVER = {"type": "river", "y": 900, "height": 120, "id": "river"}
 ART = {"type": "artwork", "name": "turtle", "x": 600, "y": 1000, "scale": 0.5, "id": "turtle"}
 
 
@@ -142,19 +143,19 @@ def test_part_sprite_cut_from_artwork(
 
 
 def test_param_cache_quantised(tmp_script: ScriptFactory, theme: Any, tmp_path: Path) -> None:
-    moves = [_move("turtle", param={"scale": 0.8}, ease="linear", **{"for": 0.5})]
-    script, _ = _load(tmp_script, moves)
+    moves = [_move("river", param={"height": 300}, ease="linear", **{"for": 0.5})]
+    script, _ = _load(tmp_script, moves, (RIVER,))
     baked = _bake(script, theme, tmp_path / "bake")
-    cache = baked.params["turtle"]
-    assert cache.names == ("scale",)
+    cache = baked.params["river"]
+    assert cache.names == ("height",)
     values = [v[0] for v in cache.values]
     assert len(cache.paths) == len(values) <= PARAM_STEPS
-    assert values == sorted(values) and values[0] == 0.5 and values[-1] == 0.8
+    assert values == sorted(values) and values[0] == 120 and values[-1] == 300
     assert all(p.exists() for p in cache.paths)
     small = np.load(cache.paths[0], allow_pickle=False)[..., 3]
     large = np.load(cache.paths[-1], allow_pickle=False)[..., 3]
     assert small.shape == large.shape == cache.size
-    assert (large > 0.5).sum() > (small > 0.5).sum() * 2
+    assert (large > 0.1).sum() > (small > 0.1).sum() * 1.5
 
 
 def test_param_steps_bound_long_moves(
@@ -172,7 +173,7 @@ def test_param_steps_bound_long_moves(
 
 @pytest.mark.parametrize(
     ("param", "expected"),
-    [({"radius": 2}, '"radius"'), ({"kind": 1}, '"kind"')],
+    [({"radius": 2}, '"radius"'), ({"kind": 1}, '"kind"'), ({"x": 2}, "transform property")],
 )
 def test_unknown_param_field_is_error(
     tmp_script: ScriptFactory, param: dict[str, float], expected: str
@@ -230,8 +231,8 @@ def test_living_shot_stores_loops(tmp_script: ScriptFactory, theme: Any, tmp_pat
 
 
 def test_bake_is_deterministic(tmp_script: ScriptFactory, theme: Any, tmp_path: Path) -> None:
-    moves = [_move("turtle", to={"x": 700}, param={"scale": 0.6}, **{"for": 0.3})]
-    script, _ = _load(tmp_script, moves)
+    moves = [_move("turtle", to={"x": 700}), _move("river", param={"height": 200}, **{"for": 0.3})]
+    script, _ = _load(tmp_script, moves, (RIVER, ART))
     first, second = tmp_path / "one", tmp_path / "two"
     _bake(script, theme, first)
     _bake(script, theme, second)
@@ -262,3 +263,38 @@ def test_character_actor_is_cut_from_its_layer(
     assert any(0 in plane.layer_indices for plane in baked.background)
     composite = _paste(_background(baked), sprite)
     assert np.abs(composite - _still_scene(script, theme)).max() <= 1 / 255
+
+
+def test_layer_actor_without_its_moved_characters(
+    tmp_script: ScriptFactory, theme: Any, tmp_path: Path
+) -> None:
+    crowd = {
+        "type": "characters",
+        "id": "crowd",
+        "items": [{"role": "general", "x": 300, "height": 300, "id": "gen"}],
+    }
+    moves = [_move("crowd", to={"x": 10}), _move("gen", to={"x": 400})]
+    script, _ = _load(tmp_script, moves, (crowd,))
+    baked = _bake(script, theme, tmp_path / "bake")
+    empty = np.load(baked.sprites["crowd"].path, allow_pickle=False)
+    assert empty[..., 3].max() == 0  # the general is drawn once, in its own sprite
+    composite = _paste(_paste(_background(baked), baked.sprites["crowd"]), baked.sprites["gen"])
+    assert np.abs(composite - _still_scene(script, theme)).max() <= 1 / 255
+
+
+def test_sheen_skips_photo_of_plain_slide(
+    tmp_script: ScriptFactory, theme: Any, tmp_path: Path
+) -> None:
+    from PIL import Image
+
+    photo = {"type": "image", "file": "a.png", "kind": "photo", "credit": "Ảnh: X"}
+    slides = [{"title": "A", "scene": {"layers": [photo]}}]
+    path = tmp_script(slides=slides, extra={"schema_version": "2.6"})
+    Image.new("RGB", (1200, 1000), (120, 90, 60)).save(path.parent / "a.png")
+    script, _ = load_script(path)
+    spans, _ = build_timeline(script, [1.0], theme.animation, FPS)
+    baked = bake_shot(spans[0], script, theme, tmp_path / "bake", FPS)
+    sheen = np.load(baked.sheen, allow_pickle=False)
+    visual = sheen[720, 540]  # centre of the visual region, under the photo
+    assert visual.max() == 0
+    assert sheen.max() > 0  # the sheen is still there elsewhere

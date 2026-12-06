@@ -666,7 +666,14 @@ def check_param_fields(script: Script) -> list[Issue]:
             layer = shot.scene.layers[actor.layer_index]
             fields = {f.name for f in dataclasses.fields(layer)}
             for name in move.param:
-                if name not in fields or not _is_numeric(getattr(layer, name)):
+                if name in TRANSFORM_PROPS:
+                    issues.error(
+                        file,
+                        f"{where}.{name}",
+                        f'actor "{actor.id}": "{name}" is a transform property; move it with '
+                        f'"to", not "param"',
+                    )
+                elif name not in fields or not _is_numeric(getattr(layer, name)):
                     issues.error(
                         file,
                         f"{where}.{name}",

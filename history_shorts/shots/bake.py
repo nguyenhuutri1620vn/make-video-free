@@ -21,6 +21,9 @@ Per frame, as on the still and the living path: finished scene, then ``frame`` (
 already carrying the grain and the sheen beneath them, then the gold frame), then the
 slide's tone, then ``chrome`` (seal, footer), then the slide's text.
 
+A living layer that is also a moved actor, or has a part actor cut out of it, is baked at
+rest and loses its loop (logged at debug level): the sprite moves it instead.
+
 The RNG slide index of a shot is its first slide; layers keep their index in the scene list
 (as ``draw_indexed`` does), so textures match the still slide.
 """
@@ -28,6 +31,7 @@ The RNG slide index of a shot is its first slide; layers keep their index in the
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -66,8 +70,9 @@ from history_shorts.living.planes import (
     union_frames,
 )
 from history_shorts.living.types import AnyPlane, DriftPlane, FloatRGBA, SpritePlane
-from history_shorts.primitives import FloatImage
+from history_shorts.primitives import FloatImage, FloatMask
 from history_shorts.scene.artwork import draw_parts
+from history_shorts.scene.image import photo_cover
 from history_shorts.scene.templates import expand
 from history_shorts.scene_config import (
     ArtworkLayer,
@@ -81,7 +86,9 @@ from history_shorts.shots.model import CAMERA, ActorSpec
 from history_shorts.shots.timeline import ShotSpan
 from history_shorts.shots.tracks import param_at
 from history_shorts.text import draw_text, plan_text
-from history_shorts.textures import grain_field, lacquer_ground, sheen_field
+from history_shorts.textures import grain_field, lacquer_ground, sheen_field, unlit
+
+log = logging.getLogger(__name__)
 
 PARAM_STEPS: Final = 64  # levels a parameter move is quantised to across its range
 ROTATE_MARGIN: Final = 0.15  # sprite margin, as a fraction of the crop's diagonal
@@ -305,7 +312,7 @@ class _Baker:
             if a.kind == "character":
                 people[a.id] = _person_layer(layers, a.id)
         reduced: list[Layer | None] = list(layers)
-        for k in set(people.values()):
+        for k in sorted(set(people.values())):
             layer = layers[k]
             assert isinstance(layer, CharactersLayer)
             keep = tuple(c for c in layer.items if c.id not in people)
@@ -318,8 +325,12 @@ class _Baker:
         for a in actors:
             if a.kind == "layer":
                 k = a.layer_index
-                layer = reduced[k] or layers[k]
-                pieces[a.id] = (a, _Piece(k, layer, skip=skips.get(k, frozenset())))
+                rest = reduced[k]
+                if rest is None:  # every character moves on its own: the rest is empty
+                    base = layers[k]
+                    assert isinstance(base, CharactersLayer)
+                    rest = dataclasses.replace(base, items=())
+                pieces[a.id] = (a, _Piece(k, rest, skip=skips.get(k, frozenset())))
                 reduced[k] = None
             elif a.kind == "part" and a.part is not None:
                 k = a.layer_index
@@ -334,7 +345,28 @@ class _Baker:
             None if layer is None else _Piece(k, layer, skip=skips.get(k, frozenset()))
             for k, layer in enumerate(reduced)
         ]
+        self.log_lost_loops(still, pieces)
         return still, pieces
+
+    def log_lost_loops(
+        self, still: Sequence[_Piece | None], pieces: Mapping[str, tuple[ActorSpec, _Piece]]
+    ) -> None:
+        if not self.span.shot.living:
+            return
+        for actor, piece in pieces.values():
+            if actor.kind == "layer" and _is_moving(self.layers[piece.k], True, True, self.theme):
+                log.debug(
+                    "shot %s: layer actor %s is baked at rest (no loop)",
+                    self.span.shot.id,
+                    actor.id,
+                )
+        for maybe in still:
+            if maybe is not None and maybe.skip and _is_moving(maybe.layer, True, True, self.theme):
+                log.debug(
+                    "shot %s: layer %d has parts cut out, baked at rest (no loop)",
+                    self.span.shot.id,
+                    maybe.k,
+                )
 
     # -- background and loops -------------------------------------------------------
 
@@ -455,8 +487,18 @@ class _Baker:
 
     # -- screen-fixed layers --------------------------------------------------------
 
+    def photos(self) -> FloatMask | None:
+        """Where the shot's photos cover the canvas: the sheen skips them, as on the still
+        (only what they always cover on a living shot, as on a living slide)."""
+        scene = self.span.shot.scene
+        if not isinstance(scene, LayerScene):
+            return None
+        slide = dataclasses.replace(self.script.slides[self.first], scene=scene)
+        return photo_cover(slide, self.theme, moving=self.span.shot.living)
+
     def finish(self) -> tuple[FloatImage, np.ndarray[Any, np.dtype[np.float32]]]:
-        sheen = sheen_field(CANVAS_H, CANVAS_W, self.theme.palette, self.style.sheen)
+        glow = sheen_field(CANVAS_H, CANVAS_W, self.theme.palette, self.style.sheen)
+        sheen = unlit(glow, self.photos())
         rng = rng_for(self.style.seed, self.first, FINISH_LAYER)
         grain = grain_field(CANVAS_H, CANVAS_W, rng, self.theme.textures.grain)
         return np.asarray(sheen, dtype=np.float32), np.asarray(grain, dtype=np.float32)
