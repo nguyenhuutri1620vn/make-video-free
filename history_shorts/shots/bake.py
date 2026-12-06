@@ -156,6 +156,7 @@ class BakedShot:
     sheen: Path
     grain: Path
     texts: tuple[Path, ...]  # one per slide of the shot
+    tones: tuple[str, ...] = ()  # each slide's tone name ("none": no grade), as ``texts``
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +262,16 @@ def _person_layer(layers: Sequence[Layer], actor_id: str) -> int:
             break
     # extension point: Task 10 adds pose caches for every character actor
     raise NotImplementedError(f'character actor "{actor_id}" in a formation or crew')
+
+
+def actor_layer(layers: Sequence[Layer], actor: ActorSpec) -> int:
+    """The scene layer an actor is drawn with: its own, or a character's figures layer."""
+    return _person_layer(layers, actor.id) if actor.kind == "character" else actor.layer_index
+
+
+def param_base(layer: Layer, names: Iterable[str]) -> dict[str, float]:
+    """The layer's own values of ``names``: where a parameter move starts."""
+    return {n: float(getattr(layer, n)) for n in names}
 
 
 class _Baker:
@@ -467,7 +478,7 @@ class _Baker:
         if not names:
             return None
         layer = piece.layer
-        base = {n: float(getattr(layer, n)) for n in names}
+        base = param_base(layer, names)
         ints = [n for n in names if isinstance(getattr(layer, n), int)]
         values = param_values(self.span, actor, base, self.theme.animation, self.fps, ints)
         crops = []
@@ -577,10 +588,11 @@ def bake_shot(span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int
         baker.save("sheen.npy", sheen),
         baker.save("grain.npy", grain),
         texts,
+        tuple(script.slides[index].tone for index in span.slides),
     )
 
 
 __all__ = [
     "PARAM_STEPS", "BakedShot", "DepthImage", "LoopSprite", "ParamCache", "Sprite",
-    "bake_shot", "param_values",
+    "actor_layer", "bake_shot", "param_base", "param_values",
 ]  # fmt: skip
