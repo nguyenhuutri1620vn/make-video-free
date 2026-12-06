@@ -20,9 +20,11 @@ from history_shorts.shots.model import (
 )
 from history_shorts.shots.timeline import AbsMove, ShotSpan
 from history_shorts.shots.tracks import (
+    CameraJoin,
     actor_at,
     arc_point,
     camera_at,
+    fill_view,
     param_at,
     screen_speed,
     to_screen,
@@ -215,3 +217,37 @@ def test_tracks_are_pure() -> None:
         fn(0.2)  # an interleaved call at another time must not change later results
         assert fn(1.0) == first
     assert base == {"p": 1.0}
+
+
+def test_camera_join_pushes_in_and_holds() -> None:
+    span = _span([], [])
+    target = CameraView(3.0, (300.0, 600.0))
+    join = CameraJoin(2.0, 3.0, target, into=True)
+    assert camera_at(span, 1.9, SPEC, {}, (join,)) == span.shot.camera
+    mid = camera_at(span, 2.5, SPEC, {}, (join,))
+    assert mid.zoom == pytest.approx(2.0)  # in_out is half way at the middle
+    assert camera_at(span, 3.0, SPEC, {}, (join,)) == target
+    assert camera_at(span, 9.0, SPEC, {}, (join,)) == target
+
+
+def test_camera_join_pulls_back_to_shot_view() -> None:
+    span = _span([], [])
+    target = CameraView(3.0, (300.0, 600.0))
+    join = CameraJoin(0.0, 1.0, target, into=False)
+    assert camera_at(span, 0.0, SPEC, {}, (join,)) == target
+    assert camera_at(span, 0.5, SPEC, {}, (join,)).zoom == pytest.approx(2.0)
+    assert camera_at(span, 1.0, SPEC, {}, (join,)) == span.shot.camera
+
+
+@pytest.mark.parametrize("factor", [1.0, 0.5])
+def test_fill_view_fits_box_in_visual_region(factor: float) -> None:
+    centre, size = (300.0, 800.0), (200.0, 100.0)  # (w, h): width is the binding side
+    view = fill_view(centre, size, factor, 1.0)
+    plane = CameraView(
+        1 + (view.zoom - 1) * factor,
+        (540 + (view.center[0] - 540) * factor, 720 + (view.center[1] - 720) * factor),
+    )
+    sx, sy = to_screen(plane, centre)
+    assert (sx, sy) == pytest.approx(((VISUAL.x0 + VISUAL.x1) / 2, (VISUAL.y0 + VISUAL.y1) / 2))
+    assert plane.zoom * size[0] == pytest.approx(VISUAL.x1 - VISUAL.x0)
+    assert fill_view(centre, (5000.0, 5000.0), factor, 1.0).zoom == pytest.approx(1.0)

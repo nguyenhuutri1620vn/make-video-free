@@ -8,25 +8,59 @@ region and ``zoom`` scales about it. The default view (zoom 1, centre ``CAMERA_H
 centre of that region, so ``to_screen`` is the identity for it. Camera moves use the ordinary
 ``to`` keys: ``x``/``y`` set the centre, ``scale`` sets the zoom; ``follow`` eases the centre
 onto an actor and then stays locked on it until the next camera move.
+
+A ``match`` transition adds its own camera (spec "Calls" 4): ``CameraJoin`` records, made by
+the compositor, ease the view into an actor's fill view at the end of shot A and back out of
+it at the start of shot B, over the camera moves.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import cast
 
 from history_shorts.config import AnimationSpec
 from history_shorts.layout import REGIONS
 from history_shorts.shots.easing import Ease, ease
-from history_shorts.shots.model import CAMERA, ActorSpec, CameraView, Transform
+from history_shorts.shots.model import CAMERA, CAMERA_HOME, ActorSpec, CameraView, Transform
 from history_shorts.shots.timeline import AbsMove, ShotSpan
 
 Point = tuple[float, float]
 _VISUAL = REGIONS["visual"]
 _SCREEN_CENTRE: Point = ((_VISUAL.x0 + _VISUAL.x1) / 2, (_VISUAL.y0 + _VISUAL.y1) / 2)
 _MIRROR_AT = 0.5  # mirror flips half-way through its move
+MATCH_FILL = 0.9  # share of the visual region a matched actor's box fills
+
+
+@dataclass(frozen=True, slots=True)
+class CameraJoin:
+    """The automatic camera of a ``match`` join: over [``start``, ``end``] the view eases
+    (``AnimationSpec.camera_ease``) from the shot's camera into ``view`` (``into``), or from
+    ``view`` back out to the shot's camera; it holds ``view`` after a push-in ends."""
+
+    start: float
+    end: float
+    view: CameraView
+    into: bool
+
+
+def fill_view(centre: Point, size: Point, factor: float, fill: float = MATCH_FILL) -> CameraView:
+    """The camera that shows a box of ``size`` (w, h) centred on canvas point ``centre`` at the
+    middle of the visual region, as large as fits (``fill`` of it, never below zoom 1), for a
+    plane whose parallax factor is ``factor`` (``composite.depth_view`` inverted)."""
+    vw, vh = _VISUAL.x1 - _VISUAL.x0, _VISUAL.y1 - _VISUAL.y0
+    plane = max(fill * min(vw / max(size[0], 1.0), vh / max(size[1], 1.0)), 1.0)
+    if factor <= 0:  # a plane that never moves: nothing to push into
+        return CameraView()
+    return CameraView(
+        1 + (plane - 1) / factor,
+        (
+            CAMERA_HOME[0] + (centre[0] - CAMERA_HOME[0]) / factor,
+            CAMERA_HOME[1] + (centre[1] - CAMERA_HOME[1]) / factor,
+        ),
+    )
 
 
 def to_screen(view: CameraView, point: Point) -> Point:
@@ -160,26 +194,59 @@ def _camera_state(
     )
 
 
+def _join_weight(join: CameraJoin, t: float, spec: AnimationSpec) -> float:
+    """How far ``join`` has taken the view towards its own view at ``t`` (0 to 1)."""
+    if join.end <= join.start:
+        u = 1.0 if t >= join.start else 0.0
+    else:
+        u = min(max((t - join.start) / (join.end - join.start), 0.0), 1.0)
+    e = ease(cast(Ease, spec.camera_ease), u, spec)
+    return e if join.into else 1.0 - e
+
+
 def camera_at(
-    span: ShotSpan, t: float, spec: AnimationSpec, actors: Mapping[str, ActorSpec]
+    span: ShotSpan,
+    t: float,
+    spec: AnimationSpec,
+    actors: Mapping[str, ActorSpec],
+    joins: Sequence[CameraJoin] = (),
 ) -> CameraView:
-    """The camera view at ``t``: the shot's view, then its camera moves in order."""
+    """The camera view at ``t``: the shot's view, then its camera moves in order, then the
+    automatic ``match`` camera of ``joins``."""
     moves = _moves_of(span, CAMERA)
     started = [m for m in moves if m.start <= t]
-    if not started:
-        return span.shot.camera
-    return _camera_state(span, moves, len(started) - 1, t, spec, actors)
+    view = (
+        _camera_state(span, moves, len(started) - 1, t, spec, actors)
+        if started
+        else span.shot.camera
+    )
+    for join in joins:
+        w = _join_weight(join, t, spec)
+        if w > 0:
+            view = CameraView(
+                _mix(view.zoom, join.view.zoom, w),
+                (
+                    _mix(view.center[0], join.view.center[0], w),
+                    _mix(view.center[1], join.view.center[1], w),
+                ),
+            )
+    return view
 
 
 def screen_speed(
-    span: ShotSpan, actor: ActorSpec, t: float, spec: AnimationSpec, fps: int
+    span: ShotSpan,
+    actor: ActorSpec,
+    t: float,
+    spec: AnimationSpec,
+    fps: int,
+    joins: Sequence[CameraJoin] = (),
 ) -> float:
     """Screen-space distance the actor moves in one frame ending at ``t`` (px/frame)."""
     actors = {a.id: a for a in span.shot.actors}
 
     def screen(at: float) -> Point:
         pos = actor_at(span, actor, at, spec)
-        return to_screen(camera_at(span, at, spec, actors), (pos.x, pos.y))
+        return to_screen(camera_at(span, at, spec, actors, joins), (pos.x, pos.y))
 
     a, b = screen(t - 1.0 / fps), screen(t)
     return math.hypot(b[0] - a[0], b[1] - a[1])

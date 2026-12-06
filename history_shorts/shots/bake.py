@@ -281,8 +281,17 @@ def param_base(layer: Layer, names: Iterable[str]) -> dict[str, float]:
 
 
 class _Baker:
-    def __init__(self, span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int):
+    def __init__(
+        self,
+        span: ShotSpan,
+        script: Script,
+        theme: Theme,
+        root: Path,
+        fps: int,
+        outgoing: ShotSpan | None = None,
+    ):
         self.span, self.script, self.theme, self.root, self.fps = span, script, theme, root, fps
+        self.outgoing = outgoing
         shot = span.shot
         expanded = expand(shot.scene, theme)
         self.layers = expanded.layers
@@ -320,8 +329,17 @@ class _Baker:
     # -- splitting ------------------------------------------------------------------
 
     def split(self) -> tuple[list[_Piece | None], dict[str, tuple[ActorSpec, _Piece]]]:
-        """Still pieces per layer (None: drawn as a sprite) and each moved actor's piece."""
+        """Still pieces per layer (None: drawn as a sprite) and each moved actor's piece; the
+        actors a ``match`` join pushes into or pulls back from count as moved (the camera
+        needs their box)."""
         moved = {m.move.actor for m in self.span.moves} - {CAMERA}
+        entry = self.span.shot.transition
+        if entry.kind == "match" and entry.to_actor:
+            moved.add(entry.to_actor)
+        if self.outgoing is not None:
+            leave = self.outgoing.shot.transition
+            if leave.kind == "match" and leave.from_actor:
+                moved.add(leave.from_actor)
         actors = [a for a in self.span.shot.actors if a.id in moved]
         layers = list(self.layers)
         people: dict[str, int] = {}
@@ -568,11 +586,20 @@ def _ks(pieces: Sequence[_Piece]) -> tuple[int, ...]:
     return tuple(p.k for p in pieces)
 
 
-def bake_shot(span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int) -> BakedShot:
+def bake_shot(
+    span: ShotSpan,
+    script: Script,
+    theme: Theme,
+    root: Path,
+    fps: int,
+    *,
+    outgoing: ShotSpan | None = None,
+) -> BakedShot:
     """Bake ``span`` into ``.npy`` files directly under ``root`` (the shot's own directory,
-    created if needed); ``fps`` is the video rate the parameter caches are sampled at."""
+    created if needed); ``fps`` is the video rate the parameter caches are sampled at.
+    ``outgoing`` is the next shot, whose ``match`` transition names an actor of this one."""
     root.mkdir(parents=True, exist_ok=True)
-    baker = _Baker(span, script, theme, root, fps)
+    baker = _Baker(span, script, theme, root, fps, outgoing)
     still, pieces = baker.split()
     cut = {piece.k for _, piece in pieces.values()}
     images, loops = baker.background(baker.runs(still, cut))

@@ -10,6 +10,9 @@ Cairo surface; loop and parameter frames on first use) and then draws any time o
    ``clip((img + sheen) * grain)``, the gold frame, the slide's tone, the chrome, the slide's
    text (cross-faded from the previous slide's text over ``text_fade_s``).
 
+A shot joined to its neighbours (``transitions.open_shots``) also knows the next shot, for the
+automatic push-in of a ``match`` join, and the previous shot's last text, to fade from it.
+
 Times are absolute seconds, like ``ShotSpan``; loops run on the time since the shot start.
 """
 
@@ -41,7 +44,14 @@ from history_shorts.shots.bake import (
 )
 from history_shorts.shots.model import CAMERA_HOME, ActorSpec, CameraView
 from history_shorts.shots.timeline import ShotSpan
-from history_shorts.shots.tracks import actor_at, camera_at, param_at, screen_speed
+from history_shorts.shots.tracks import (
+    CameraJoin,
+    actor_at,
+    camera_at,
+    fill_view,
+    param_at,
+    screen_speed,
+)
 from history_shorts.textures import tone_matrix
 
 U8 = NDArray[np.uint8]
@@ -122,6 +132,11 @@ def _paint(
     ctx.restore()
 
 
+def _clip_visual(ctx: cairo.Context[cairo.ImageSurface]) -> None:
+    ctx.rectangle(_VISUAL.x0, _VISUAL.y0, _VISUAL.x1 - _VISUAL.x0, _VISUAL.y1 - _VISUAL.y0)
+    ctx.clip()
+
+
 @dataclass(frozen=True, slots=True)
 class _Item:
     """One thing the picture draws, in still order: ``key`` sorts, ``kind`` dispatches."""
@@ -170,7 +185,17 @@ class _Params:
 class ShotFrames:
     """Every frame of one baked shot; ``frame(t)`` is ``finish_frame(picture(t), t)``."""
 
-    def __init__(self, baked: BakedShot, span: ShotSpan, theme: Theme) -> None:
+    def __init__(
+        self,
+        baked: BakedShot,
+        span: ShotSpan,
+        theme: Theme,
+        *,
+        outgoing: ShotSpan | None = None,
+        lead_text: Path | None = None,
+    ) -> None:
+        """``outgoing`` is the next shot when it joins this one (its transition and
+        ``overlap_in``); ``lead_text`` the previous shot's last text, faded out at the start."""
         self.baked, self.span, self.theme = baked, span, theme
         self.spec = theme.animation
         self.fps = theme.video.fps
@@ -180,7 +205,9 @@ class ShotFrames:
         self.sprites = {k: _float_surface(s.path) for k, s in baked.sprites.items()}
         self.items = self._items()
         self.params = self._params()
+        self.joins = self._joins(outgoing)
         self._finish_planes()
+        self.lead = _u8_surface(lead_text) if lead_text is not None else None
 
     # -- setup ----------------------------------------------------------------------
 
@@ -214,6 +241,41 @@ class ShotFrames:
             layer = self._layers[actor_layer(self._layers, actor)]
             found[actor_id] = _Params(cache, param_base(layer, cache.names))
         return found
+
+    def _fill(self, actor_id: str | None, t: float) -> CameraView | None:
+        """The view that fills the visual region with ``actor_id`` as posed at ``t``."""
+        actor = self.actors.get(actor_id or "")
+        placed = self.baked.sprites.get(actor_id or "")
+        if actor is None or placed is None:
+            return None
+        pose = actor_at(self.span, actor, t, self.spec)
+        s = pose.scale / placed.drawn_scale
+        flip = pose.mirror * placed.drawn_mirror
+        (h, w), (ax, ay) = placed.size, placed.anchor
+        centre = (pose.x + flip * s * (w / 2 - ax), pose.y + s * (h / 2 - ay))
+        factor = self.theme.living.zoom_factor[actor.depth]
+        return fill_view(centre, (w * s, h * s), factor)
+
+    def _joins(self, outgoing: ShotSpan | None) -> tuple[CameraJoin, ...]:
+        """The automatic camera of ``match`` joins: pull back from the entering actor over
+        the first ``overlap_in``; push in on the leaving actor over this shot's last
+        ``overlap_in`` (holding it while the shot runs on into the next)."""
+        joins: list[CameraJoin] = []
+        entry, start = self.span.shot.transition, self.span.start
+        if entry.kind == "match" and self.span.overlap_in > 0:
+            view = self._fill(entry.to_actor, start)
+            if view is not None:
+                joins.append(CameraJoin(start, start + self.span.overlap_in, view, into=False))
+        if outgoing is not None and outgoing.shot.transition.kind == "match":
+            end, ov = self.span.end, outgoing.overlap_in
+            view = self._fill(outgoing.shot.transition.from_actor, end)
+            if view is not None and ov > 0:
+                joins.append(CameraJoin(end - ov, end, view, into=True))
+        return tuple(joins)
+
+    def camera(self, t: float) -> CameraView:
+        """The camera at ``t``, with the automatic ``match`` camera."""
+        return camera_at(self.span, t, self.spec, self.actors, self.joins)
 
     def _finish_planes(self) -> None:
         """Screen-fixed planes as four BGRA lanes, like the surfaces' bytes, so the finish
@@ -259,10 +321,30 @@ class ShotFrames:
 
     def picture(self, t: float) -> cairo.ImageSurface:
         """The scene at ``t`` over the whole canvas, before any finish (actors clipped to
-        the visual region): what a transition cross-fades."""
+        the visual region): what a transition cross-fades. The automatic ``match`` camera acts
+        inside the visual region only; outside it the shot's own camera stays in charge."""
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, CANVAS_W, CANVAS_H)
         ctx = cairo.Context(surface)
-        view = camera_at(self.span, t, self.spec, self.actors)
+        view = self.camera(t)
+        own = camera_at(self.span, t, self.spec, self.actors)
+        if view == own:
+            self._draw_scene(ctx, view, t)
+        else:
+            self._draw_scene(ctx, own, t, actors=False)  # actors are clipped to the region
+            ctx.save()
+            _clip_visual(ctx)
+            self._draw_scene(ctx, view, t)
+            ctx.restore()
+        surface.flush()
+        return surface
+
+    def _draw_scene(
+        self,
+        ctx: cairo.Context[cairo.ImageSurface],
+        view: CameraView,
+        t: float,
+        actors: bool = True,
+    ) -> None:
         local = t - self.span.start
         for item in self.items:
             if item.kind == "plane":
@@ -271,10 +353,8 @@ class ShotFrames:
                 _paint(ctx, self.planes[item.index], matrix, extend=cairo.EXTEND_PAD)
             elif item.kind == "loop":
                 self._draw_loop(ctx, self.loops[item.index], view, local)
-            else:
+            elif actors:
                 self._draw_actor(ctx, self.actors[self.actor_order[item.index]], t)
-        surface.flush()
-        return surface
 
     def _draw_loop(
         self, ctx: cairo.Context[cairo.ImageSurface], loop: _Loop, view: CameraView, local: float
@@ -305,7 +385,7 @@ class ShotFrames:
         the scale and mirror it was drawn with; rotation and opacity are absolute (a drawing
         is never rotated or faded)."""
         pose, rest = actor_at(self.span, actor, t, self.spec), actor.rest
-        view = camera_at(self.span, t, self.spec, self.actors)
+        view = self.camera(t)
         ax, ay = placed.anchor
         scale = pose.scale / placed.drawn_scale
         local = cairo.Matrix(x0=-ax, y0=-ay)
@@ -323,10 +403,9 @@ class ShotFrames:
         surface, placed = self._actor_source(actor, t)
         ctx.save()
         ctx.identity_matrix()
-        ctx.rectangle(_VISUAL.x0, _VISUAL.y0, _VISUAL.x1 - _VISUAL.x0, _VISUAL.y1 - _VISUAL.y0)
-        ctx.clip()
+        _clip_visual(ctx)
         samples = self.spec.blur_samples
-        speed = screen_speed(self.span, actor, t, self.spec, self.fps)
+        speed = screen_speed(self.span, actor, t, self.spec, self.fps, self.joins)
         if samples <= 1 or speed <= self.spec.blur_speed_px:
             matrix, opacity = self._actor_matrix(actor, placed, t)
             _paint(ctx, surface, matrix, opacity)
@@ -385,18 +464,20 @@ class ShotFrames:
 
     def _draw_text(self, ctx: cairo.Context[cairo.ImageSurface], n: int, t: float) -> None:
         """Slide ``n``'s text; for ``text_fade_s`` after a later slide's start, a premultiplied
-        mix of the previous slide's text and this one's (a cross-fade of the two frames)."""
+        mix of the previous slide's text and this one's (a cross-fade of the two frames). The
+        first slide fades from ``lead`` (the previous shot's last text) when there is one."""
         if not self.texts:
             return
         since = t - self.span.slide_starts[n]
         fade = self.spec.text_fade_s
-        if n == 0 or fade <= 0 or since >= fade:
+        before = self.texts[n - 1] if n > 0 else self.lead
+        if before is None or fade <= 0 or since >= fade:
             _paint(ctx, self.texts[n], cairo.Matrix())
             return
         w = max(since, 0.0) / fade
         ctx.push_group()
         ctx.set_operator(cairo.OPERATOR_ADD)
-        _paint(ctx, self.texts[n - 1], cairo.Matrix(), 1 - w)
+        _paint(ctx, before, cairo.Matrix(), 1 - w)
         _paint(ctx, self.texts[n], cairo.Matrix(), w)
         ctx.pop_group_to_source()
         ctx.set_operator(cairo.OPERATOR_OVER)
