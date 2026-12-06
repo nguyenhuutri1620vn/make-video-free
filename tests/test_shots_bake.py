@@ -199,6 +199,10 @@ def test_chrome_text_sheen_grain(tmp_script: ScriptFactory, theme: Any, tmp_path
         assert layer.dtype == np.uint8 and layer.shape == (CANVAS_H, CANVAS_W, 4)
     gold = _frame_plane_alpha(script, theme) > 0.5
     assert gold.any() and (frame[..., 3][gold] >= 127).all()  # the frame is in ``frame``
+    waves = np.load(baked.waves, allow_pickle=False)
+    assert waves.dtype == np.uint8 and waves.shape == (CANVAS_H, CANVAS_W, 4)
+    apart = (waves[..., 3] > 0) & (_frame_plane_alpha(script, theme) == 0)
+    assert apart.any() and (frame[..., 3][apart] == 0).all()  # waves are not in ``frame``
     assert (chrome[..., 3][gold] == 0).mean() > 0.9  # not in chrome (the seal may overlap)
     assert chrome[..., 3].max() == 255  # the seal
     assert len(baked.texts) == 2

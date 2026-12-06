@@ -6,8 +6,8 @@ Cairo surface; loop and parameter frames on first use) and then draws any time o
 1. the picture (``picture``): background planes, loops and actors in the still's layer order,
    each placed by the camera scaled by its depth's parallax factor (``depth_view``); actors
    are clipped to the visual region and motion-blurred when they move fast on screen;
-2. the finish (``finish_frame``), in the still's order: ``clip((scene + sheen) * grain)``,
-   then the frame plane (waves and gold frame), the slide's tone, the chrome, the slide's
+2. the finish (``finish_frame``), in the still's order: the waves over the scene, then
+   ``clip((img + sheen) * grain)``, the gold frame, the slide's tone, the chrome, the slide's
    text (cross-faded from the previous slide's text over ``text_fade_s``).
 
 Times are absolute seconds, like ``ShotSpan``; loops run on the time since the shot start.
@@ -222,6 +222,14 @@ class ShotFrames:
         sheen = np.load(self.baked.sheen, allow_pickle=False).astype(np.float32)
         grain = np.load(self.baked.grain, allow_pickle=False).astype(np.float32)[..., None]
         frame = np.load(self.baked.frame, allow_pickle=False).astype(np.float32) / 255
+        waves = np.load(self.baked.waves, allow_pickle=False).astype(np.float32)
+        rows = np.nonzero(waves[..., 3].max(axis=1) > 0)[0]
+        r0, r1 = (int(rows[0]), int(rows[-1]) + 1) if len(rows) else (0, 0)
+        self.wave_rows = (r0, r1)
+        band = waves[r0:r1]
+        wave_ones = np.ones((r1 - r0, CANVAS_W, 1), dtype=np.float32)
+        self.wave_keep = _lanes(np.repeat(1 - band[..., 3:] / 255, 3, axis=-1), wave_ones)
+        self.wave_add = _lanes(band[..., 2::-1], 0 * wave_ones)  # 8-bit, like the picture
         ones = np.ones((CANVAS_H, CANVAS_W, 1), dtype=np.float32)
         self.grain4 = _lanes(np.repeat(grain, 3, axis=-1) / 255, ones / 255)
         self.sheen4 = _lanes((sheen * grain)[..., ::-1], 0 * ones)
@@ -292,22 +300,22 @@ class ShotFrames:
     def _actor_matrix(
         self, actor: ActorSpec, placed: Sprite | ParamCache, t: float
     ) -> tuple[cairo.Matrix, float]:
-        """Sprite pixels -> screen at ``t``. The sprite is the actor at rest, so it turns,
-        scales and mirrors about its anchor by the pose relative to ``rest`` and moves by
-        (position - rest); the returned opacity is relative to rest too."""
+        """Sprite pixels -> screen at ``t``, and the opacity. The anchor sits at the rest
+        position, so the sprite moves by (position - rest); it scales and mirrors relative to
+        the scale and mirror it was drawn with; rotation and opacity are absolute (a drawing
+        is never rotated or faded)."""
         pose, rest = actor_at(self.span, actor, t, self.spec), actor.rest
         view = camera_at(self.span, t, self.spec, self.actors)
         ax, ay = placed.anchor
-        scale = pose.scale / rest.scale
+        scale = pose.scale / placed.drawn_scale
         local = cairo.Matrix(x0=-ax, y0=-ay)
-        local = local.multiply(cairo.Matrix(xx=scale * pose.mirror * rest.mirror, yy=scale))
-        local = local.multiply(cairo.Matrix.init_rotate(math.radians(pose.rotate - rest.rotate)))
+        local = local.multiply(cairo.Matrix(xx=scale * pose.mirror * placed.drawn_mirror, yy=scale))
+        local = local.multiply(cairo.Matrix.init_rotate(math.radians(pose.rotate)))
         x = placed.origin[0] + ax + pose.x - rest.x
         y = placed.origin[1] + ay + pose.y - rest.y
         local = local.multiply(cairo.Matrix(x0=x, y0=y))
         screen = view_matrix(depth_view(view, actor.depth, self.theme.living))
-        opacity = pose.opacity / rest.opacity if rest.opacity > 0 else pose.opacity
-        return local.multiply(screen), min(opacity, 1.0)
+        return local.multiply(screen), pose.opacity
 
     def _draw_actor(
         self, ctx: cairo.Context[cairo.ImageSurface], actor: ActorSpec, t: float
@@ -341,10 +349,13 @@ class ShotFrames:
         return max(bisect.bisect_right(self.span.slide_starts, t + _AT_SLIDE) - 1, 0)
 
     def finish_frame(self, picture: cairo.ImageSurface, t: float) -> bytes:
-        """``picture`` finished for ``t``: sheen and grain, frame, tone, chrome, text; RGB24
+        """``picture`` finished for ``t``: waves, sheen and grain, frame, tone, chrome, text; RGB24
         bytes, 1080x1920, row-major."""
         img = self.scratch
         np.copyto(img, _pixels(picture), casting="unsafe")  # opaque: its colour is final
+        band = img[self.wave_rows[0] : self.wave_rows[1]]  # the waves, under the finish
+        band *= self.wave_keep
+        band += self.wave_add
         img *= self.grain4
         img += self.sheen4
         np.minimum(img, 1, out=img)  # nothing is negative: the upper clip is enough

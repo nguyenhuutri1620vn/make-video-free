@@ -25,6 +25,7 @@ from history_shorts.scene_config import (
     CharacterSpec,
     Depth,
     ImageLayer,
+    Layer,
     LayerScene,
     TemplateScene,
     parse_scene,
@@ -105,7 +106,10 @@ def split_layer_ids(ctx: Ctx, raw_scene: object) -> tuple[object, dict[int, str]
     return {**cast("dict[str, Any]", raw_scene), "layers": cleaned}, ids
 
 
-def _rest(layer: object) -> Transform:
+def layer_rest(layer: object) -> Transform:
+    """Where a layer draws itself: its own ``x``, ``y``, ``scale`` and ``flip`` (defaults
+    0, 0, 1, 1 for the fields it lacks)."""
+
     def number(name: str, default: float) -> float:
         value = getattr(layer, name, default)
         return float(value) if is_number(value) else default
@@ -176,7 +180,7 @@ def build_actors(
         if k in ids and isinstance(layer, ImageLayer):
             layer_ctx.at("id").error("image layers cannot be actors")
         elif k in ids:
-            spec = ActorSpec(ids[k], "layer", k, None, _rest(layer), depth)
+            spec = ActorSpec(ids[k], "layer", k, None, layer_rest(layer), depth)
             pairs.append((layer_ctx.at("id"), spec))
         tag = "items" if isinstance(layer, CharactersLayer) else "crew"
         baseline = layer.baseline if isinstance(layer, CharactersLayer) else None
@@ -263,13 +267,29 @@ def _extra_actors(
         depth = cast(Depth, child.choice(item, "depth", DEPTH_NAMES, default=DEFAULT_DEPTH))
         rest = _actor_rest(child, item, wrapped.layers[0])
         found.append((child.at("id"), ActorSpec(actor_id, "layer", len(layers), None, rest, depth)))
-        layers.append(wrapped.layers[0])
+        layers.append(with_rest(wrapped.layers[0], rest))
         depths.append(depth)
     return LayerScene(tuple(layers), tuple(depths)), found
 
 
+def with_rest(layer: Layer, rest: Transform) -> Layer:
+    """``layer`` drawn at ``rest``: its own ``x``, ``y``, ``scale`` and ``flip`` fields (those
+    it has) set from the declared rest; an int field keeps an int."""
+    values: dict[str, float] = {"x": rest.x, "y": rest.y, "scale": rest.scale, "flip": rest.mirror}
+    names = {f.name for f in dataclasses.fields(layer)}
+    changes: dict[str, Any] = {}
+    for name, value in values.items():
+        own = getattr(layer, name, None)
+        if name in names and is_number(own) and own != value:
+            changes[name] = round(value) if isinstance(own, int) else float(value)
+    if not changes:
+        return layer
+    out: Layer = dataclasses.replace(layer, **changes)
+    return out
+
+
 def _actor_rest(ctx: Ctx, item: Mapping[str, Any], layer: object) -> Transform:
-    base = _rest(layer)
+    base = layer_rest(layer)
     lo, hi = POSITION_RANGE
     mirror = ctx.int_(item, "mirror", default=base.mirror, lo=-1, hi=1)
     if mirror == 0:

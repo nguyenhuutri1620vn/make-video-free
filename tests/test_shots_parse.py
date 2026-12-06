@@ -240,6 +240,8 @@ def test_extra_actors_and_camera(tmp_script: ScriptFactory) -> None:
     claw = next(a for a in got.actors if a.id == "claw")
     assert (claw.layer_index, claw.depth, claw.rest.x, claw.rest.y) == (2, "near", 10.0, 20.0)
     assert len(got.scene.layers) == 3  # type: ignore[union-attr]
+    layer = got.scene.layers[2]  # type: ignore[union-attr]
+    assert (layer.x, layer.y, layer.scale) == (10.0, 20.0, 1.0)  # drawn at its declared rest
     assert got.camera.zoom == 1.5 and got.camera.center == (500.0, 600.0)
 
 

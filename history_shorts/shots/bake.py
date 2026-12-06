@@ -5,21 +5,21 @@ of one depth (as living planes are). Each moved actor becomes a sprite drawn at 
 state with a transparent margin for rotation; a parametric actor also gets one drawing per
 quantised parameter value. On a living shot, the layers that move today (phase drawers, M9
 sprites, drift, the characters' idle, particles) become loops. Sheen and grain are fixed to
-the screen; the frame (waves and gold frame) and the chrome are one layer each per shot,
-text one layer per slide.
+the screen; the waves, the gold frame and the chrome are one layer each per shot, text one
+layer per slide.
 
 Storage, all ``.npy`` (read them with ``allow_pickle=False``):
 
 - background planes, actor sprites, parameter drawings: premultiplied float32 RGBA, no grain;
 - loops: premultiplied uint8 RGBA stacked as (frames, h, w, 4), 8-bit like the living PNGs
   (a particle loop is hundreds of full-width frames; read it with ``mmap_mode="r"``);
-- frame, chrome and text: premultiplied uint8 RGBA over the whole canvas;
+- waves, frame, chrome and text: premultiplied uint8 RGBA over the whole canvas;
 - sheen: float32 (h, w, 3), added; grain: float32 (h, w), multiplied. The still's finish
   is ``clip((scene + sheen) * grain)``.
 
-Per frame, as on the still and the living path: finished scene, then ``frame`` (the waves,
-already carrying the grain and the sheen beneath them, then the gold frame), then the
-slide's tone, then ``chrome`` (seal, footer), then the slide's text.
+Per frame, as on the still (``compose.SLIDE_STEPS``): scene, then ``waves``, then the
+finish ``clip((img + sheen) * grain)``, then ``frame`` (the gold frame), then the slide's
+tone, then ``chrome`` (seal, footer), then the slide's text.
 
 A living layer that is also a moved actor, or has a part actor cut out of it, is baked at
 rest and loses its loop (logged at debug level): the sprite moves it instead.
@@ -83,6 +83,7 @@ from history_shorts.scene_config import (
     LayerScene,
 )
 from history_shorts.shots.model import CAMERA, ActorSpec
+from history_shorts.shots.parse import layer_rest
 from history_shorts.shots.timeline import ShotSpan
 from history_shorts.shots.tracks import param_at
 from history_shorts.text import draw_text, plan_text
@@ -114,6 +115,8 @@ class Sprite:
     anchor: tuple[float, float]
     size: tuple[int, int]
     origin: tuple[int, int]
+    drawn_scale: float = 1.0  # the scale and mirror the drawing has, in the actor's terms
+    drawn_mirror: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +130,8 @@ class ParamCache:
     anchor: tuple[float, float]
     size: tuple[int, int]
     origin: tuple[int, int]
+    drawn_scale: float = 1.0
+    drawn_mirror: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +156,8 @@ class BakedShot:
     sprites: Mapping[str, Sprite]
     params: Mapping[str, ParamCache]
     loops: tuple[LoopSprite, ...]
-    frame: Path  # waves and gold frame: drawn before the tone
+    waves: Path  # drawn over the scene, under the sheen and grain
+    frame: Path  # the gold frame: drawn after the sheen and grain, before the tone
     chrome: Path  # seal and footer: drawn after the tone
     sheen: Path
     grain: Path
@@ -463,13 +469,24 @@ class _Baker:
             return origin[0] + crop.shape[1] / 2, origin[1] + crop.shape[0] / 2
         return actor.rest.x, actor.rest.y
 
+    def drawn(self, actor: ActorSpec, piece: _Piece) -> tuple[float, int, tuple[int, int]]:
+        """Scale, mirror and (dx, dy) placement of the drawing relative to its layer. A layer
+        actor is drawn by its layer (which parse set to the declared rest where it has the
+        fields): what the layer cannot hold, the sprite's placement or the compositor does."""
+        if actor.kind != "layer":
+            return actor.rest.scale, actor.rest.mirror, (0, 0)
+        own, rest = layer_rest(piece.layer), actor.rest
+        return own.scale, own.mirror, (round(rest.x - own.x), round(rest.y - own.y))
+
     def sprite(self, actor: ActorSpec, piece: _Piece) -> Sprite:
         crop, at = _crop(self.matte([piece]))
         pivot = self.pivot(actor, crop, at)
-        padded, origin = _with_margin(crop, at)
+        scale, mirror, (dx, dy) = self.drawn(actor, piece)
+        padded, origin = _with_margin(crop, (at[0] + dx, at[1] + dy))
         path = self.save(f"sprite_{actor.id}.npy", padded)
         anchor = (pivot[0] - origin[0], pivot[1] - origin[1])
-        return Sprite(path, anchor, (padded.shape[0], padded.shape[1]), origin)
+        size = (padded.shape[0], padded.shape[1])
+        return Sprite(path, anchor, size, origin, scale, mirror)
 
     def params(self, actor: ActorSpec, piece: _Piece) -> ParamCache | None:
         names = sorted(
@@ -487,14 +504,15 @@ class _Baker:
             crops.append(_crop(self.matte([dataclasses.replace(piece, layer=drawn)])))
         frames, at = union_frames(crops)
         m = math.ceil(math.hypot(frames[0].shape[0], frames[0].shape[1]) * ROTATE_MARGIN)
-        origin = (at[0] - m, at[1] - m)
+        scale, mirror, (dx, dy) = self.drawn(actor, piece)
+        origin = (at[0] + dx - m, at[1] + dy - m)
         paths = tuple(
             self.save(f"param_{actor.id}_{i:03d}.npy", np.pad(f, ((m, m), (m, m), (0, 0))))
             for i, f in enumerate(frames)
         )
         size = (frames[0].shape[0] + 2 * m, frames[0].shape[1] + 2 * m)
         anchor = (actor.rest.x - origin[0], actor.rest.y - origin[1])
-        return ParamCache(tuple(names), tuple(values), paths, anchor, size, origin)
+        return ParamCache(tuple(names), tuple(values), paths, anchor, size, origin, scale, mirror)
 
     # -- screen-fixed layers --------------------------------------------------------
 
@@ -514,17 +532,11 @@ class _Baker:
         grain = grain_field(CANVAS_H, CANVAS_W, rng, self.theme.textures.grain)
         return np.asarray(sheen, dtype=np.float32), np.asarray(grain, dtype=np.float32)
 
-    def frame(self, sheen: FloatImage, grain: np.ndarray[Any, Any]) -> FloatRGBA:
-        """Waves (finished as on the still: the sheen under them, then grain), then the gold
-        frame: everything the still draws over the scene before its tone."""
+    def waves(self) -> FloatRGBA:
+        """The waves, unfinished: the compositor draws them over the scene and then adds the
+        sheen and grain, as the still does."""
         theme = self.theme
-        waves = _canvas_rgba(lambda cv: chrome.draw_waves(cv, theme.palette, theme.chrome.waves))
-        alpha = waves[..., 3:]
-        rgb = (waves[..., :3] + alpha * sheen) * grain[..., None]
-        frame = _frame_plane(self.ctx)
-        fa = frame[..., 3:]
-        out = np.concatenate([frame[..., :3] + rgb * (1 - fa), fa + alpha * (1 - fa)], axis=-1)
-        return np.asarray(out, dtype=np.float32)
+        return _canvas_rgba(lambda cv: chrome.draw_waves(cv, theme.palette, theme.chrome.waves))
 
     def chrome(self) -> FloatRGBA:
         """The seal and the footer, drawn after the tone."""
@@ -572,7 +584,8 @@ def bake_shot(span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int
         if cache is not None:
             params[actor_id] = cache
     sheen, grain = baker.finish()
-    frame_path = baker.save("frame.npy", _u8(baker.frame(sheen, grain)))
+    waves_path = baker.save("waves.npy", _u8(baker.waves()))
+    frame_path = baker.save("frame.npy", _u8(_frame_plane(baker.ctx)))
     chrome_path = baker.save("chrome.npy", _u8(baker.chrome()))
     texts = tuple(
         baker.save(f"text_{n:02d}.npy", _u8(baker.text(index)))
@@ -583,6 +596,7 @@ def bake_shot(span: ShotSpan, script: Script, theme: Theme, root: Path, fps: int
         MappingProxyType(sprites),
         MappingProxyType(params),
         tuple(loops),
+        waves_path,
         frame_path,
         chrome_path,
         baker.save("sheen.npy", sheen),
