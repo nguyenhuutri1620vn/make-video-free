@@ -6,6 +6,7 @@ unchanged: no quoting is needed because no shell ever parses them.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -13,10 +14,10 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, cast
 
 from .config import AudioSpec, LivingSpec
 from .errors import FfmpegFailed, FfmpegMissing, FfmpegTooOld
@@ -428,6 +429,38 @@ def concat_cmd(info: FfmpegInfo, list_file: Path, out: Path) -> list[str]:
     ]  # fmt: skip
 
 
+def concat_copy_cmd(info: FfmpegInfo, list_file: Path, out: Path) -> list[str]:
+    """Join encoded segments (M14) without re-encoding: the same command as ``concat_cmd``."""
+    return concat_cmd(info, list_file, out)
+
+
+def rawvideo_segment_cmd(
+    info: FfmpegInfo,
+    out: Path,
+    fps: int,
+    crf: int,
+    *,
+    gop: int | None = None,
+    threads: int | None = None,
+) -> list[str]:
+    """Encode RGB24 1080x1920 frames read from stdin into one silent H.264 segment (M14).
+
+    ``gop`` (``-g``, the segment's frame count) with ``-force_key_frames 0`` makes the first
+    frame the only keyframe, so segments join exactly by stream copy. ``threads`` fixes
+    libx264's thread count: its output depends on it, so a fixed value keeps the video the
+    same for any number of parallel segments.
+    """
+    cap = [] if threads is None else ["-threads", str(threads)]
+    keys = [] if gop is None else ["-g", str(gop), "-force_key_frames", "0"]
+    return [
+        str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{CANVAS_W}x{CANVAS_H}", "-r", str(fps),
+        "-i", "-",
+        "-c:v", "libx264", *cap, "-preset", X264_PRESET, "-crf", str(crf), *keys,
+        "-pix_fmt", "yuv420p", "-r", str(fps), "-an", str(out),
+    ]  # fmt: skip
+
+
 # Script transition names whose FFmpeg ``xfade`` name differs (M13); others pass through.
 XFADE_NAMES: Mapping[str, str] = {"zoomthrough": "zoomin", "depthfade": "dissolve"}
 
@@ -710,6 +743,52 @@ def run(cmd: list[str], *, verbose: bool) -> None:
     if result.returncode != 0:
         tail = "\n".join(result.stderr.splitlines()[-STDERR_TAIL_LINES:])
         raise FfmpegFailed(cmd, tail)
+
+
+def run_piped(cmd: list[str], chunks: Iterable[bytes], log: Path, *, verbose: bool) -> None:
+    """Run ``cmd`` without a shell, writing every chunk to its stdin (M14 frame encoding).
+
+    stderr goes to the file ``log``, so a chatty FFmpeg never blocks the writer. On any
+    exception, ``KeyboardInterrupt`` included, the process is killed and reaped before the
+    exception propagates. A non-zero exit, or an FFmpeg that stops reading early, raises
+    ``FfmpegFailed`` with the last stderr lines.
+    """
+    if verbose:
+        logger.debug("running: %s", shlex.join(cmd))
+    with log.open("wb") as err:
+        try:
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err
+            )
+        except OSError as exc:
+            raise FfmpegFailed(cmd, f"cannot run {cmd[0]}: {exc}") from exc
+        stdin = cast("IO[bytes]", proc.stdin)
+        try:
+            broken = _feed(stdin, chunks)
+            code = proc.wait()
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            with contextlib.suppress(OSError):
+                stdin.close()
+            raise
+    if code != 0 or broken:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        tail = "\n".join(lines[-STDERR_TAIL_LINES:]) or "stopped reading its input"
+        raise FfmpegFailed(cmd, tail)
+
+
+def _feed(stdin: IO[bytes], chunks: Iterable[bytes]) -> bool:
+    """Write and close; ``True`` when the reader went away first (a broken pipe)."""
+    try:
+        for chunk in chunks:
+            stdin.write(chunk)
+        stdin.close()
+    except BrokenPipeError:
+        with contextlib.suppress(BrokenPipeError):
+            stdin.close()
+        return True
+    return False
 
 
 def _opt_float(value: Any) -> float | None:

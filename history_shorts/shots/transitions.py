@@ -139,13 +139,19 @@ def open_shots(
 ) -> list[ShotFrames]:
     """One ``ShotFrames`` per shot, each told its join neighbours: the next shot (for a
     ``match`` push-in) and the previous shot's last text (faded out as this shot starts)."""
-    shots: list[ShotFrames] = []
-    for index, (shot, span) in enumerate(zip(baked, spans, strict=True)):
-        outgoing = spans[index + 1] if _joined(spans, index + 1) else None
-        before = baked[index - 1].texts if _joined(spans, index) else ()
-        lead = before[-1] if before else None
-        shots.append(ShotFrames(shot, span, theme, outgoing=outgoing, lead_text=lead))
-    return shots
+    if len(baked) != len(spans):
+        raise ValueError(f"{len(baked)} baked shots for {len(spans)} spans")
+    return [open_shot(baked, spans, theme, index) for index in range(len(spans))]
+
+
+def open_shot(
+    baked: Sequence[BakedShot], spans: Sequence[ShotSpan], theme: Theme, index: int
+) -> ShotFrames:
+    """Shot ``index`` alone, as ``open_shots`` opens it (a worker opens only what it shows)."""
+    outgoing = spans[index + 1] if _joined(spans, index + 1) else None
+    before = baked[index - 1].texts if _joined(spans, index) else ()
+    lead = before[-1] if before else None
+    return ShotFrames(baked[index], spans[index], theme, outgoing=outgoing, lead_text=lead)
 
 
 def frame_count(spans: Sequence[ShotSpan], fps: int) -> int:
@@ -221,5 +227,5 @@ def match_issues(spans: Sequence[ShotSpan], theme: Theme, file: str) -> list[Iss
 
 __all__ = [
     "frame_at", "frame_count", "join_picture",
-    "match_issues", "open_shots",
+    "match_issues", "open_shot", "open_shots",
 ]  # fmt: skip
