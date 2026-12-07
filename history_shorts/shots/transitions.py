@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import bisect
 from collections.abc import Sequence
-from typing import Final, cast
+from typing import Final, cast, overload
 
 import cairo
 
@@ -157,6 +157,38 @@ def open_shot(
     return ShotFrames(baked[index], spans[index], theme, outgoing=outgoing, lead_text=lead)
 
 
+class LazyShots(Sequence[ShotFrames]):
+    """Every shot of the script, each opened by ``open_shot`` when first shown. Frames are
+    asked for forward in time (the video, the contact sheets), so only the shot asked for and
+    the one before it (a join reads both) stay open: one ``ShotFrames`` holds several
+    full-canvas buffers. A shot closed and asked for again is reopened, identically."""
+
+    def __init__(self, baked: Sequence[BakedShot], spans: Sequence[ShotSpan], theme: Theme):
+        if len(baked) != len(spans):
+            raise ValueError(f"{len(baked)} baked shots for {len(spans)} spans")
+        self.baked, self.spans, self.theme = baked, spans, theme
+        self.open: dict[int, ShotFrames] = {}
+
+    def __len__(self) -> int:
+        return len(self.spans)
+
+    @overload
+    def __getitem__(self, index: int) -> ShotFrames: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[ShotFrames]: ...
+
+    def __getitem__(self, index: int | slice) -> ShotFrames | Sequence[ShotFrames]:
+        if isinstance(index, slice):
+            return [self[i] for i in range(len(self))[index]]
+        index = range(len(self))[index]  # negative indices and bounds as a list
+        if index not in self.open:
+            for stale in [k for k in self.open if k not in (index, index - 1)]:
+                del self.open[stale]
+            self.open[index] = open_shot(self.baked, self.spans, self.theme, index)
+        return self.open[index]
+
+
 def frame_count(spans: Sequence[ShotSpan], fps: int) -> int:
     """Frames of the whole video: joins overlap, so this is the fitted length in frames."""
     return round(spans[-1].end * fps) if spans else 0
@@ -251,6 +283,6 @@ def match_issues(spans: Sequence[ShotSpan], theme: Theme, file: str) -> list[Iss
 
 
 __all__ = [
-    "frame_at", "frame_count", "join_picture",
+    "LazyShots", "frame_at", "frame_count", "join_picture",
     "match_issues", "open_shot", "open_shots",
 ]  # fmt: skip

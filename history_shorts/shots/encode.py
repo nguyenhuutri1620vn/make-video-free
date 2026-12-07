@@ -34,7 +34,7 @@ from concurrent.futures import FIRST_EXCEPTION, Future, ProcessPoolExecutor, wai
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
-from typing import Final, NoReturn, overload
+from typing import Final, NoReturn
 
 from history_shorts import ffmpeg
 from history_shorts.config import Script, Theme, load_script, load_theme
@@ -42,9 +42,8 @@ from history_shorts.errors import Issue, Issues, ValidationFailed
 from history_shorts.ffmpeg import FfmpegInfo
 from history_shorts.shots.bake import BakedShot, bake_shot
 from history_shorts.shots.characters import character_issues
-from history_shorts.shots.composite import ShotFrames
 from history_shorts.shots.timeline import ShotSpan, build_timeline
-from history_shorts.shots.transitions import frame_at, frame_count, match_issues, open_shot
+from history_shorts.shots.transitions import LazyShots, frame_at, frame_count, match_issues
 from history_shorts.video import TEMP_PREFIX, RenderOptions, drop_temp, mux_video, partial_path
 
 log = logging.getLogger(__name__)
@@ -97,43 +96,13 @@ def _picklable(shot: BakedShot) -> BakedShot:
     )
 
 
-class _Shots(Sequence[ShotFrames]):
-    """Every shot of the script, opened when first shown; frames go forward in time, so only
-    the shot asked for and the one before it (a join reads both) stay open."""
-
-    def __init__(self, baked: Sequence[BakedShot], spans: Sequence[ShotSpan], theme: Theme):
-        if len(baked) != len(spans):
-            raise ValueError(f"{len(baked)} baked shots for {len(spans)} spans")
-        self.baked, self.spans, self.theme = baked, spans, theme
-        self.open: dict[int, ShotFrames] = {}
-
-    def __len__(self) -> int:
-        return len(self.spans)
-
-    @overload
-    def __getitem__(self, index: int) -> ShotFrames: ...
-
-    @overload
-    def __getitem__(self, index: slice) -> Sequence[ShotFrames]: ...
-
-    def __getitem__(self, index: int | slice) -> ShotFrames | Sequence[ShotFrames]:
-        if isinstance(index, slice):
-            return [self[i] for i in range(len(self))[index]]
-        index = range(len(self))[index]  # negative indices and bounds as a list
-        if index not in self.open:
-            for stale in [k for k in self.open if k not in (index, index - 1)]:
-                del self.open[stale]
-            self.open[index] = open_shot(self.baked, self.spans, self.theme, index)
-        return self.open[index]
-
-
-def _frames(shots: _Shots, segment: _Segment, fps: int) -> Iterator[bytes]:
+def _frames(shots: LazyShots, segment: _Segment, fps: int) -> Iterator[bytes]:
     for i in range(segment.first, segment.stop):
         yield frame_at(shots, shots.spans, i / fps)
 
 
 def _encode_segment(
-    info: FfmpegInfo, shots: _Shots, segment: _Segment, theme: Theme, verbose: bool
+    info: FfmpegInfo, shots: LazyShots, segment: _Segment, theme: Theme, verbose: bool
 ) -> None:
     fps = theme.video.fps
     cmd = ffmpeg.rawvideo_segment_cmd(
@@ -165,7 +134,7 @@ def reloaded(script_path: Path, theme_path: Path, fingerprint: str) -> tuple[Scr
 
 
 # One worker's opened shots, keyed by the job's fingerprint (a worker serves one render).
-_WORKER_STATE: dict[str, tuple[_Shots, Theme]] = {}
+_WORKER_STATE: dict[str, tuple[LazyShots, Theme]] = {}
 _EXIT_TERMINATED: Final = 128 + signal.SIGTERM
 _in_segment = False  # whether this worker is encoding (SIGTERM must kill FFmpeg first)
 
@@ -184,13 +153,13 @@ def _init_worker() -> None:
     signal.signal(signal.SIGTERM, _on_sigterm)
 
 
-def _worker_state(job: _Job) -> tuple[_Shots, Theme]:
+def _worker_state(job: _Job) -> tuple[LazyShots, Theme]:
     state = _WORKER_STATE.get(job.fingerprint)
     if state is None:
         script, theme = reloaded(job.script_path, job.theme_path, job.fingerprint)
         spans, _ = build_timeline(script, job.durations, theme.animation, theme.video.fps)
         _WORKER_STATE.clear()
-        state = _WORKER_STATE[job.fingerprint] = (_Shots(job.baked, spans, theme), theme)
+        state = _WORKER_STATE[job.fingerprint] = (LazyShots(job.baked, spans, theme), theme)
     return state
 
 
@@ -341,7 +310,7 @@ def _run_steps(
     fingerprint = _fingerprint(script, theme)
     if workers <= 1:
         reloaded(script.path, theme.path, fingerprint)  # the check every worker runs
-        shots = _Shots(baked, spans, theme)
+        shots = LazyShots(baked, spans, theme)
         for segment in segments:
             _encode_segment(info, shots, segment, theme, opts.verbose)
     else:

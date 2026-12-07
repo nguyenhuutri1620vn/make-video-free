@@ -539,3 +539,41 @@ def test_preview_26_writes_contact_sheets(
     with Image.open(sheets / "a.png") as image:
         assert image.width >= 270 and image.height > 480
     assert f"Rendered 2 shot contact sheets to {sheets}" in text
+
+
+def test_preview_26_holds_at_most_two_shots_open(
+    tmp_path: Path,
+    tmp_script: ScriptFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A shot's frames hold several full-canvas buffers: ``--preview`` opens one shot per
+    contact sheet (plus the previous one for a join), never every shot at once."""
+    import gc
+    import weakref
+
+    from history_shorts.shots import transitions
+    from history_shorts.shots.composite import ShotFrames
+
+    alive: weakref.WeakSet[ShotFrames] = weakref.WeakSet()
+    peaks: list[int] = []
+
+    class Counted(ShotFrames):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            gc.collect()  # only what is still referenced counts
+            super().__init__(*args, **kwargs)
+            alive.add(self)
+            peaks.append(len(alive))
+
+    monkeypatch.setattr(transitions, "ShotFrames", Counted)
+    layer = {"type": "artwork", "name": "turtle", "x": 600, "y": 1000, "scale": 0.5, "id": "t"}
+    shots = {
+        name: {"scene": {"layers": [dict(layer)]}, "transition": "dissolve"} for name in "abcd"
+    }
+    slides = [{"title": f"Cảnh {name}", "shot": name, "duration": 0.6} for name in "abcd"]
+    script = tmp_script(slides=slides, extra={"schema_version": "2.6", "shots": shots})
+    out = tmp_path / "res" / "v.mp4"
+    code, text = run(["render", "--script", str(script), "--out", str(out), "--preview"], capsys)
+    assert code == 0, text
+    assert pngs(out.parent / "shots") == ["a.png", "b.png", "c.png", "d.png"]
+    assert len(peaks) >= 4 and max(peaks) <= 2

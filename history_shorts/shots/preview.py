@@ -2,7 +2,8 @@
 
 One PNG per shot: a grid of small frames taken at each slide start and each move end, each
 labelled with its time in seconds. Frames come from ``frame_at``, so they are the pictures
-the video shows (joins and tones included).
+the video shows (joins and tones included). Shots are opened one sheet at a time, as the
+video opens them (``LazyShots``): only a sheet's shot and the one before it stay in memory.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from history_shorts.ffmpeg import VIDEO_SIZE as FRAME_SIZE
 from history_shorts.render import write_png
 from history_shorts.shots.bake import BakedShot
 from history_shorts.shots.timeline import ShotSpan
-from history_shorts.shots.transitions import frame_at, open_shots
+from history_shorts.shots.transitions import LazyShots, frame_at
 from history_shorts.text import font
 
 SHEET_COLUMNS: Final = 4
@@ -70,7 +71,7 @@ def contact_sheets(
     """Write ``<out_dir>/shots/<shot id>.png`` for every span and return the paths."""
     target = out_dir / SHEETS_DIR
     target.mkdir(parents=True, exist_ok=True)
-    shots = open_shots(baked, spans, theme)
+    shots = LazyShots(baked, spans, theme)
     paths: list[Path] = []
     for span in spans:
         times = sample_times(span, theme.video.fps)
