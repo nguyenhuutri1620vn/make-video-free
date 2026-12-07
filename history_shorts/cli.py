@@ -298,14 +298,11 @@ def _shot_timeline(
 ) -> tuple[list[ShotSpan], list[Issue]]:
     """The shots' timeline and its warnings (printed as ``WARN`` lines); errors raise
     ``ValidationFailed``."""
-    from history_shorts.shots.encode import timeline_issues
+    from history_shorts.shots.encode import checked_timeline
 
-    spans, issues = timeline_issues(script, theme, durations)
-    warnings = [issue for issue in issues if issue.severity == "warning"]
+    spans, warnings = checked_timeline(script, theme, durations)
     for issue in warnings:
         print(f"WARN {issue.format()}")
-    if any(issue.severity == "error" for issue in issues):
-        raise ValidationFailed(Issues(issues))
     return spans, warnings
 
 
@@ -316,13 +313,14 @@ def _render_shots_video(
     durations: list[float],
     opts: RenderOptions,
     timings: dict[str, float],
+    spans: list[ShotSpan],
 ) -> None:
     from history_shorts.shots.encode import render_shots
 
     phase = time.perf_counter()
     inner: dict[str, float] = {}
-    try:
-        render_shots(info, script, theme, durations, opts, inner)
+    try:  # the spans are validated already: render_shots does not check them again
+        render_shots(info, script, theme, durations, opts, inner, spans=spans)
     finally:
         timings.update(inner)
         timings["render_shots"] = time.perf_counter() - phase
@@ -445,7 +443,7 @@ def _encode_shots(
 
     timings = {"validate": validated - began}
     try:
-        _render_shots_video(info, script, theme, durations, opts, timings)
+        _render_shots_video(info, script, theme, durations, opts, timings, spans)
     except OSError as exc:
         print(f"ERROR cannot write video to {out}: {exc.strerror or exc}")
         return EXIT_ERROR

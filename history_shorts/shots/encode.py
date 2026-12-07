@@ -248,20 +248,29 @@ def timeline_issues(
     ]
 
 
-def _checked_spans(script: Script, theme: Theme, durations: list[float]) -> list[ShotSpan]:
-    """The timeline; its errors and ``match`` errors abort the render (``ValidationFailed``)."""
-    fps = theme.video.fps
+def checked_timeline(
+    script: Script, theme: Theme, durations: list[float]
+) -> tuple[list[ShotSpan], list[Issue]]:
+    """The validated timeline and its warnings; any error of ``timeline_issues`` raises
+    ``ValidationFailed``. ``render`` runs this once and hands the spans to ``render_shots``."""
     spans, issues = timeline_issues(script, theme, durations)
-    for issue in issues:
-        if issue.severity == "warning":
-            log.warning("%s", issue.format())
     if any(issue.severity == "error" for issue in issues):
         raise ValidationFailed(Issues(issues))
-    if sum(len(span.slides) for span in spans) != len(script.slides):
-        raise ValueError("every slide of an animated render must belong to a shot")
+    return spans, [issue for issue in issues if issue.severity == "warning"]
+
+
+def _check_consistent(
+    spans: Sequence[ShotSpan], script: Script, durations: list[float], fps: int
+) -> None:
+    """Cheap guards that ``spans`` is this script's timeline for ``durations``: every slide
+    in order in the shot it names, and as many frames as the durations (``ValueError``)."""
+    covered = [index for span in spans for index in span.slides]
+    if covered != list(range(len(script.slides))) or any(
+        script.slides[index].shot != span.shot.id for span in spans for index in span.slides
+    ):
+        raise ValueError("every slide of an animated render must belong to its shot, in order")
     if spans and frame_count(spans, fps) != total_frames(durations, fps):
         raise ValueError(f"durations must be whole frames at {fps} fps: {durations}")
-    return spans
 
 
 def total_frames(durations: Sequence[float], fps: int) -> int:
@@ -269,8 +278,11 @@ def total_frames(durations: Sequence[float], fps: int) -> int:
     return round(sum(durations) * fps)
 
 
-def _bake(spans: list[ShotSpan], script: Script, theme: Theme, root: Path) -> tuple[BakedShot, ...]:
-    """Each shot baked under ``root/shot_NN``, told the next span (ruling R15)."""
+def bake_spans(
+    spans: Sequence[ShotSpan], script: Script, theme: Theme, root: Path
+) -> tuple[BakedShot, ...]:
+    """Each shot baked under ``root/shot_NN``, told the next span (ruling R15); the video and
+    the contact sheets both show these."""
     fps = theme.video.fps
     return tuple(
         bake_shot(span, script, theme, root / f"shot_{n:02d}", fps, outgoing=after)
@@ -278,25 +290,18 @@ def _bake(spans: list[ShotSpan], script: Script, theme: Theme, root: Path) -> tu
     )
 
 
-def bake_spans(
-    spans: list[ShotSpan], script: Script, theme: Theme, root: Path
-) -> tuple[BakedShot, ...]:
-    """Bake every shot under ``root`` (the preview shows them without encoding)."""
-    return _bake(spans, script, theme, root)
-
-
 def _run_steps(
     info: FfmpegInfo,
     script: Script,
     theme: Theme,
     durations: list[float],
-    spans: list[ShotSpan],
+    spans: Sequence[ShotSpan],
     opts: RenderOptions,
     work: Path,
     timings: dict[str, float],
 ) -> None:
     started = time.perf_counter()
-    baked = _bake(spans, script, theme, work)
+    baked = bake_spans(spans, script, theme, work)
     timings["bake"] = time.perf_counter() - started
 
     started = time.perf_counter()
@@ -345,18 +350,27 @@ def render_shots(
     durations: list[float],
     opts: RenderOptions,
     timings: dict[str, float],
+    *,
+    spans: Sequence[ShotSpan] | None = None,
 ) -> Path:
     """Render an animated-shot script to ``opts.out`` and return it.
 
     ``durations`` are seconds per slide (whole frames, after voice fitting). ``timings``
-    receives the seconds spent in ``bake``, ``frames``, ``concat`` and ``mux``. Timeline and
-    ``match`` errors raise ``ValidationFailed`` before anything is written. On any exception,
+    receives the seconds spent in ``bake``, ``frames``, ``concat`` and ``mux``. ``spans`` is
+    the timeline ``checked_timeline`` already validated (the CLI passes it, so the costly
+    checks run once); without it the timeline is built and checked here, its warnings logged,
+    and timeline and ``match`` errors raise ``ValidationFailed`` before anything is written.
+    On any exception,
     ``KeyboardInterrupt`` included, the partial file is removed, the temp directory too unless
     ``opts.keep_temp``, and the exception propagates; ``opts.out`` is replaced only on success.
     """
     if len(durations) != len(script.slides):
         raise ValueError(f"{len(script.slides)} slides but {len(durations)} durations")
-    spans = _checked_spans(script, theme, durations)
+    if spans is None:
+        spans, warnings = checked_timeline(script, theme, durations)
+        for issue in warnings:
+            log.warning("%s", issue.format())
+    _check_consistent(spans, script, durations, theme.video.fps)
     out = opts.out
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX + "shots-"))
@@ -376,6 +390,7 @@ __all__ = [
     "SEGMENT_SECONDS",
     "SEGMENT_THREADS",
     "bake_spans",
+    "checked_timeline",
     "frame_ranges",
     "render_shots",
     "segment_frames",

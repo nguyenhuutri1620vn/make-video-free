@@ -267,14 +267,14 @@ def temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _after_bake(monkeypatch: pytest.MonkeyPatch, hook: Callable[[Path], None]) -> None:
-    real = encode._bake
+    real = encode.bake_spans
 
     def bake(spans: Any, script: Any, theme: Any, root: Path) -> Any:
         baked = real(spans, script, theme, root)
         hook(root)
         return baked
 
-    monkeypatch.setattr(encode, "_bake", bake)
+    monkeypatch.setattr(encode, "bake_spans", bake)
 
 
 @pytest.mark.ffmpeg
@@ -349,3 +349,21 @@ def test_ctrl_c_terminates_workers_and_their_ffmpeg(
     assert ffmpeg_under(temp_root) == []
     assert not out.exists() and not partial_path(out).exists()
     assert list(temp_root.iterdir()) == []
+
+
+def test_given_spans_skip_the_checks_but_must_match_the_script(
+    tmp_path: Path, theme: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spans from ``checked_timeline`` are not checked again; spans of another timeline (a
+    slide missing, or other durations) are a programming error, raised before any work."""
+    script = _two_shots(tmp_path / "s")
+    spans, warnings = encode.checked_timeline(script, theme, DURATIONS)
+    assert warnings == []
+    monkeypatch.setattr(encode, "timeline_issues", lambda *a: pytest.fail("checked again"))
+    monkeypatch.setattr(encode, "bake_shot", lambda *a, **k: pytest.fail("baked"))
+    opts = RenderOptions(tmp_path / "v.mp4", None)
+    with pytest.raises(ValueError, match="belong to its shot"):
+        render_shots(STUB_INFO, script, theme, DURATIONS, opts, {}, spans=spans[:1])
+    with pytest.raises(ValueError, match="whole frames"):
+        render_shots(STUB_INFO, script, theme, [1.0, 2.0], opts, {}, spans=spans)
+    assert not opts.out.exists()
