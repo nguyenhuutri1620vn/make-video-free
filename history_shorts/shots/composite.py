@@ -38,6 +38,7 @@ from history_shorts.shots.bake import (
     BakedShot,
     LoopSprite,
     ParamCache,
+    PoseCache,
     Sprite,
     actor_layer,
     param_base,
@@ -51,6 +52,7 @@ from history_shorts.shots.tracks import (
     fill_view,
     param_at,
     screen_speed,
+    walk_bob_at,
 )
 from history_shorts.textures import tone_matrix
 
@@ -60,6 +62,7 @@ F32 = NDArray[np.float32]
 _VISUAL: Final = REGIONS["visual"]
 _SCREEN_CENTRE: Final = ((_VISUAL.x0 + _VISUAL.x1) / 2, (_VISUAL.y0 + _VISUAL.y1) / 2)
 _AT_SLIDE: Final = 1e-9  # a time this close after a slide start belongs to that slide
+_FLAT: Final = 1e-6  # |det| of an actor matrix below which it draws nothing
 _PHASE_EPS: Final = 1e-6  # keeps a loop frame index from flooring one short
 
 
@@ -132,6 +135,18 @@ def _paint(
     ctx.restore()
 
 
+def _paint_drawn(
+    ctx: cairo.Context[cairo.ImageSurface],
+    surface: cairo.ImageSurface,
+    matrix: cairo.Matrix,
+    alpha: float,
+) -> None:
+    """``_paint`` an actor, unless ``matrix`` flattens it to nothing (a turn half-way
+    through, a zero scale): Cairo cannot invert such a matrix."""
+    if abs(matrix.xx * matrix.yy - matrix.xy * matrix.yx) > _FLAT:
+        _paint(ctx, surface, matrix, alpha)
+
+
 def clip_visual(ctx: cairo.Context[cairo.ImageSurface], outside: bool = False) -> None:
     """Clip ``ctx`` to the visual region of the canvas, or to everything outside it."""
     matrix, rule = ctx.get_matrix(), ctx.get_fill_rule()
@@ -191,6 +206,22 @@ class _Params:
         return self.surfaces[index]
 
 
+class _Poses:
+    """A character actor's pose drawings: the one shot frame ``t`` shows (the last is kept)."""
+
+    def __init__(self, cache: PoseCache, start: float) -> None:
+        self.cache, self.start = cache, start
+        self.cached: tuple[int, cairo.ImageSurface] | None = None
+
+    def surface(self, t: float) -> cairo.ImageSurface:
+        frames = self.cache.frames
+        i = min(max(round((t - self.start) * self.cache.fps), 0), len(frames) - 1)
+        index = frames[i]
+        if self.cached is None or self.cached[0] != index:
+            self.cached = (index, _u8_surface(self.cache.paths[index]))
+        return self.cached[1]
+
+
 class ShotFrames:
     """Every frame of one baked shot; ``frame(t)`` is ``finish_frame(picture(t), t)``."""
 
@@ -214,6 +245,7 @@ class ShotFrames:
         self.sprites = {k: _float_surface(s.path) for k, s in baked.sprites.items()}
         self.items = self._items()
         self.params = self._params()
+        self.poses = {k: _Poses(c, span.start) for k, c in baked.poses.items()}
         self.joins = self._joins(outgoing)
         self._finish_planes()
         self.lead = _u8_surface(lead_text) if lead_text is not None else None
@@ -401,7 +433,10 @@ class ShotFrames:
 
     def _actor_source(
         self, actor: ActorSpec, t: float
-    ) -> tuple[cairo.ImageSurface, Sprite | ParamCache]:
+    ) -> tuple[cairo.ImageSurface, Sprite | ParamCache | PoseCache]:
+        poses = self.poses.get(actor.id)
+        if poses is not None:
+            return poses.surface(t), poses.cache
         params = self.params.get(actor.id)
         if params is None:
             return self.sprites[actor.id], self.baked.sprites[actor.id]
@@ -409,21 +444,25 @@ class ShotFrames:
         return params.surface(values), params.cache
 
     def _actor_matrix(
-        self, actor: ActorSpec, placed: Sprite | ParamCache, t: float
+        self, actor: ActorSpec, placed: Sprite | ParamCache | PoseCache, t: float
     ) -> tuple[cairo.Matrix, float]:
         """Sprite pixels -> screen at ``t``, and the opacity. The anchor sits at the rest
         position, so the sprite moves by (position - rest); it scales and mirrors relative to
-        the scale and mirror it was drawn with; rotation and opacity are absolute (a drawing
-        is never rotated or faded)."""
+        the scale and mirror it was drawn with, narrowed by a turn's ``squash`` (mirroring
+        is only ever a negative x scale); rotation and opacity are absolute (a drawing is
+        never rotated or faded). A walking character bobs by its height."""
         pose, rest = actor_at(self.span, actor, t, self.spec), actor.rest
         view = self.camera(t)
         ax, ay = placed.anchor
         scale = pose.scale / placed.drawn_scale
+        flip = pose.mirror * placed.drawn_mirror * pose.squash
         local = cairo.Matrix(x0=-ax, y0=-ay)
-        local = local.multiply(cairo.Matrix(xx=scale * pose.mirror * placed.drawn_mirror, yy=scale))
+        local = local.multiply(cairo.Matrix(xx=scale * flip, yy=scale))
         local = local.multiply(cairo.Matrix.init_rotate(math.radians(pose.rotate)))
+        height = getattr(placed, "height", 0.0) * scale
+        bob = walk_bob_at(self.span, actor, t, self.spec, height) if height > 0 else 0.0
         x = placed.origin[0] + ax + pose.x - rest.x
-        y = placed.origin[1] + ay + pose.y - rest.y
+        y = placed.origin[1] + ay + pose.y - rest.y + bob
         local = local.multiply(cairo.Matrix(x0=x, y0=y))
         screen = view_matrix(depth_view(view, actor.depth, self.theme.living))
         return local.multiply(screen), pose.opacity
@@ -438,14 +477,14 @@ class ShotFrames:
         speed = screen_speed(self.span, actor, t, self.spec, self.fps, self.joins)
         if samples <= 1 or speed <= self.spec.blur_speed_px:
             matrix, opacity = self._actor_matrix(actor, placed, t)
-            _paint(ctx, surface, matrix, opacity)
+            _paint_drawn(ctx, surface, matrix, opacity)
         else:  # average sub-frame transforms over one frame, centred on t
             ctx.push_group()
             ctx.set_operator(cairo.OPERATOR_ADD)
             for i in range(samples):
                 at = t + (i / (samples - 1) - 0.5) / self.fps
                 matrix, opacity = self._actor_matrix(actor, placed, at)
-                _paint(ctx, surface, matrix, opacity / samples)
+                _paint_drawn(ctx, surface, matrix, opacity / samples)
             ctx.pop_group_to_source()
             ctx.set_operator(cairo.OPERATOR_OVER)
             ctx.paint()

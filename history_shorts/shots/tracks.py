@@ -1,7 +1,11 @@
 """Pure motion tracks of an animated shot (M14): actor, param and camera values at a time.
 
 Everything here is a function of its arguments: no I/O, no globals, no RNG. Times are
-absolute seconds, like ``ShotSpan``. ``walk_to`` and ``action`` moves are not handled here.
+absolute seconds, like ``ShotSpan``. A ``walk_to`` move eases ``x`` and ``y`` (the baseline)
+in and out (``characters.walk``); its bob is not part of the transform (``walk_bob_at``, which
+needs the figure's height). An ``action`` move changes the pose, not the transform
+(``shots.characters``). A move that flips ``mirror`` turns the actor: ``squash`` follows
+``|turn_scale_x(u)|`` and the mirror flips half-way.
 
 Camera model: ``CameraView.center`` is the canvas point shown at the centre of the visual
 region and ``zoom`` scales about it. The default view (zoom 1, centre ``CAMERA_HOME``) is the
@@ -21,6 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import cast
 
+from history_shorts.characters.walk import TURN_AT, turn_scale_x, walk_offset, walk_steps
 from history_shorts.config import AnimationSpec
 from history_shorts.layout import REGIONS
 from history_shorts.shots.easing import Ease, ease
@@ -30,7 +35,6 @@ from history_shorts.shots.timeline import AbsMove, ShotSpan
 Point = tuple[float, float]
 _VISUAL = REGIONS["visual"]
 _SCREEN_CENTRE: Point = ((_VISUAL.x0 + _VISUAL.x1) / 2, (_VISUAL.y0 + _VISUAL.y1) / 2)
-_MIRROR_AT = 0.5  # mirror flips half-way through its move
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,9 +111,11 @@ def _apply_to(cur: Transform, m: AbsMove, u: float, spec: AnimationSpec) -> Tran
             x, y = arc_point((cur.x, cur.y), p1, m.move.bend, e)
         else:
             x, y = _mix(cur.x, p1[0], e), _mix(cur.y, p1[1], e)
-    mirror = cur.mirror
-    if "mirror" in to and u >= _MIRROR_AT:
-        mirror = int(to["mirror"])
+    mirror, squash = cur.mirror, cur.squash
+    if "mirror" in to and int(to["mirror"]) != cur.mirror:
+        squash = abs(turn_scale_x(u)) if u < 1.0 else 1.0
+        if u >= TURN_AT:
+            mirror = int(to["mirror"])
     return Transform(
         x,
         y,
@@ -117,7 +123,16 @@ def _apply_to(cur: Transform, m: AbsMove, u: float, spec: AnimationSpec) -> Tran
         _mix(cur.scale, to["scale"], e) if "scale" in to else cur.scale,
         _mix(cur.opacity, to["opacity"], e) if "opacity" in to else cur.opacity,
         mirror,
+        squash,
     )
+
+
+def _walk(cur: Transform, m: AbsMove, u: float, spec: AnimationSpec) -> Transform:
+    """``cur`` moved ``u`` of the way along ``m``'s walk: ``x`` and ``y`` only."""
+    assert m.move.walk_to is not None
+    e = walk_offset(u, 1.0, spec)[0]
+    tx, ty = m.move.walk_to
+    return replace(cur, x=_mix(cur.x, tx, e), y=_mix(cur.y, ty, e))
 
 
 def _moves_of(span: ShotSpan, actor_id: str) -> list[AbsMove]:
@@ -134,7 +149,23 @@ def actor_at(span: ShotSpan, actor: ActorSpec, t: float, spec: AnimationSpec) ->
             break
         if m.move.to:
             cur = _apply_to(cur, m, u, spec)
+        elif m.move.walk_to is not None:
+            cur = _walk(cur, m, u, spec)
     return cur
+
+
+def walk_bob_at(
+    span: ShotSpan, actor: ActorSpec, t: float, spec: AnimationSpec, height: float
+) -> float:
+    """Vertical bob (px, up is negative) at ``t`` of an actor ``height`` px tall: non-zero
+    only while one of its ``walk_to`` moves runs."""
+    for m in _moves_of(span, actor.id):
+        if m.move.walk_to is None or not m.start <= t < m.end:
+            continue
+        u = (t - m.start) / (m.end - m.start)
+        steps = walk_steps(m.end - m.start, spec)
+        return walk_offset(u, 0.0, spec, height=height, steps=steps)[1]
+    return 0.0
 
 
 def param_at(

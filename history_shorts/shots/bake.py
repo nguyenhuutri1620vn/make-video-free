@@ -21,6 +21,11 @@ Per frame, as on the still (``compose.SLIDE_STEPS``): scene, then ``waves``, the
 finish ``clip((img + sheen) * grain)``, then ``frame`` (the gold frame), then the slide's
 tone, then ``chrome`` (seal, footer), then the slide's text.
 
+A character actor with ``action`` moves, or any character actor on a living shot, also gets
+a ``PoseCache``: one drawing per distinct pose of its shot frames (M10 timeline plus idle,
+``shots.characters.pose_frames``), premultiplied uint8 RGBA in one box, and the index of the
+drawing each frame shows.
+
 A living layer that is also a moved actor, or has a part actor cut out of it, is baked at
 rest and loses its loop (logged at debug level): the sprite moves it instead.
 
@@ -45,6 +50,8 @@ from PIL import Image
 
 from history_shorts import chrome
 from history_shorts.artwork.load import library_for
+from history_shorts.characters.figure import figure_boxes
+from history_shorts.characters.pose import Pose
 from history_shorts.compose import (
     FINISH_LAYER,
     GROUND_LAYER,
@@ -55,6 +62,8 @@ from history_shorts.compose import (
 )
 from history_shorts.config import AnimationSpec, Script, Theme
 from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
+from history_shorts.living.animate import alpha_bbox
+from history_shorts.living.characters import BOX_SLACK
 from history_shorts.living.depth import artwork_planes, effective_depths
 from history_shorts.living.particles import particle_sprite
 from history_shorts.living.planes import (
@@ -70,9 +79,10 @@ from history_shorts.living.planes import (
     union_frames,
 )
 from history_shorts.living.types import AnyPlane, DriftPlane, FloatRGBA, SpritePlane
-from history_shorts.primitives import FloatImage, FloatMask
+from history_shorts.primitives import Box, FloatImage, FloatMask
 from history_shorts.scene.artwork import draw_parts
 from history_shorts.scene.image import photo_cover
+from history_shorts.scene.people import draw_characters_posed
 from history_shorts.scene.templates import expand
 from history_shorts.scene_config import (
     ArtworkLayer,
@@ -82,6 +92,7 @@ from history_shorts.scene_config import (
     Layer,
     LayerScene,
 )
+from history_shorts.shots.characters import Person, idle_for, person_for, pose_frames
 from history_shorts.shots.model import CAMERA, ActorSpec
 from history_shorts.shots.parse import layer_rest
 from history_shorts.shots.timeline import ShotSpan
@@ -117,6 +128,23 @@ class Sprite:
     origin: tuple[int, int]
     drawn_scale: float = 1.0  # the scale and mirror the drawing has, in the actor's terms
     drawn_mirror: int = 1
+    height: float = 0.0  # a character's drawn height (px, its walk bob scales with it)
+
+
+@dataclass(frozen=True, slots=True)
+class PoseCache:
+    """A character actor's pose drawings (uint8), all in one box placed like a ``Sprite``;
+    shot frame ``i`` (shot start + ``i / fps``) shows ``paths[frames[i]]``."""
+
+    frames: tuple[int, ...]
+    paths: tuple[Path, ...]
+    anchor: tuple[float, float]
+    size: tuple[int, int]
+    origin: tuple[int, int]
+    fps: int
+    drawn_scale: float = 1.0
+    drawn_mirror: int = 1
+    height: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +191,7 @@ class BakedShot:
     grain: Path
     texts: tuple[Path, ...]  # one per slide of the shot
     tones: tuple[str, ...] = ()  # each slide's tone name ("none": no grade), as ``texts``
+    poses: Mapping[str, PoseCache] = dataclasses.field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,8 +295,8 @@ def _person_layer(layers: Sequence[Layer], actor_id: str) -> int:
             return k
         if isinstance(layer, BoatLayer) and any(c.id == actor_id for c in layer.crew):
             break
-    # extension point: Task 10 adds pose caches for every character actor
-    raise NotImplementedError(f'character actor "{actor_id}" in a formation or crew')
+    # validation (``shots.characters.character_issues``) rejects these before a bake
+    raise NotImplementedError(f'character actor "{actor_id}" stands in a formation or crew')
 
 
 def actor_layer(layers: Sequence[Layer], actor: ActorSpec) -> int:
@@ -504,7 +533,69 @@ class _Baker:
         path = self.save(f"sprite_{actor.id}.npy", padded)
         anchor = (pivot[0] - origin[0], pivot[1] - origin[1])
         size = (padded.shape[0], padded.shape[1])
-        return Sprite(path, anchor, size, origin, scale, mirror)
+        person = self.person(actor)
+        height = person.placed.placement.height if person is not None else 0.0
+        return Sprite(path, anchor, size, origin, scale, mirror, height)
+
+    def person(self, actor: ActorSpec) -> Person | None:
+        if actor.kind != "character":
+            return None
+        return person_for(self.layers, actor, self.theme.palette)
+
+    def poses(self, actor: ActorSpec, piece: _Piece) -> PoseCache | None:
+        """One drawing per distinct pose of the actor's frames; ``None`` without any."""
+        person = self.person(actor)
+        if person is None:
+            return None
+        idle = idle_for(person, self.style.seed, self.first)
+        extra = self.outgoing.overlap_in if self.outgoing is not None else 0.0
+        poses = pose_frames(self.span, person, self.theme, self.fps, idle=idle, extra=extra)
+        if poses is None:
+            return None
+        layer = piece.layer
+        assert isinstance(layer, CharactersLayer)
+        distinct = list(dict.fromkeys(poses))
+        index = {pose: n for n, pose in enumerate(distinct)}
+        box = self.pose_box(person, piece, distinct)
+        m = math.ceil(math.hypot(box.height, box.width) * ROTATE_MARGIN)
+        x0, y0 = int(box.x0), int(box.y0)
+        scale, mirror, _ = self.drawn(actor, piece)
+        paths = []
+        for n, pose in enumerate(distinct):
+
+            def draw(img: FloatImage, pose: Pose = pose) -> FloatImage:
+                return draw_characters_posed(img, layer, self.dctx, [pose])
+
+            crop = _box_crop(matte(draw, CANVAS_H, CANVAS_W), box)
+            padded = np.pad(crop, ((m, m), (m, m), (0, 0)))
+            paths.append(self.save(f"pose_{actor.id}_{n:03d}.npy", _u8(padded)))
+        origin = (x0 - m, y0 - m)
+        size = (int(box.height) + 2 * m, int(box.width) + 2 * m)
+        anchor = (actor.rest.x - origin[0], actor.rest.y - origin[1])
+        frames = tuple(index[pose] for pose in poses)
+        height = person.placed.placement.height
+        return PoseCache(
+            frames, tuple(paths), anchor, size, origin, self.fps, scale, mirror, height
+        )
+
+    def pose_box(self, person: Person, piece: _Piece, poses: Sequence[Pose]) -> Box:
+        """Whole-pixel canvas box holding the figure at rest and in every pose."""
+        rest = alpha_bbox(self.matte([piece]))
+        box = Box(*rest) if rest is not None else None
+        for pose in poses:
+            boxes = figure_boxes(
+                dataclasses.replace(person.style, pose=pose), person.placed.placement
+            )
+            for part in (boxes.head, boxes.body, boxes.prop):
+                if part is not None:
+                    box = part if box is None else box.union(part)
+        assert box is not None
+        return Box(
+            math.floor(box.x0) - BOX_SLACK,
+            math.floor(box.y0) - BOX_SLACK,
+            math.ceil(box.x1) + BOX_SLACK,
+            math.ceil(box.y1) + BOX_SLACK,
+        )
 
     def params(self, actor: ActorSpec, piece: _Piece) -> ParamCache | None:
         names = sorted(
@@ -582,6 +673,17 @@ class _Baker:
         return _pillow_matte(np.zeros((CANVAS_H, CANVAS_W, 4), dtype=np.float32), pillow)
 
 
+def _box_crop(full: FloatRGBA, box: Box) -> FloatRGBA:
+    """``full`` (the canvas) cut to whole-pixel ``box``, transparent where it leaves the canvas."""
+    x0, y0, x1, y1 = int(box.x0), int(box.y0), int(box.x1), int(box.y1)
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.float32)
+    sx0, sy0 = max(x0, 0), max(y0, 0)
+    sx1, sy1 = min(x1, CANVAS_W), min(y1, CANVAS_H)
+    if sx1 > sx0 and sy1 > sy0:
+        out[sy0 - y0 : sy1 - y0, sx0 - x0 : sx1 - x0] = full[sy0:sy1, sx0:sx1]
+    return out
+
+
 def _ks(pieces: Sequence[_Piece]) -> tuple[int, ...]:
     return tuple(p.k for p in pieces)
 
@@ -605,11 +707,15 @@ def bake_shot(
     images, loops = baker.background(baker.runs(still, cut))
     sprites: dict[str, Sprite] = {}
     params: dict[str, ParamCache] = {}
+    poses: dict[str, PoseCache] = {}
     for actor_id, (actor, piece) in pieces.items():
         sprites[actor_id] = baker.sprite(actor, piece)
         cache = baker.params(actor, piece)
         if cache is not None:
             params[actor_id] = cache
+        posed = baker.poses(actor, piece)
+        if posed is not None:
+            poses[actor_id] = posed
     sheen, grain = baker.finish()
     waves_path = baker.save("waves.npy", _u8(baker.waves()))
     frame_path = baker.save("frame.npy", _u8(_frame_plane(baker.ctx)))
@@ -630,10 +736,11 @@ def bake_shot(
         baker.save("grain.npy", grain),
         texts,
         tuple(script.slides[index].tone for index in span.slides),
+        MappingProxyType(poses),
     )
 
 
 __all__ = [
-    "PARAM_STEPS", "BakedShot", "DepthImage", "LoopSprite", "ParamCache", "Sprite",
+    "PARAM_STEPS", "BakedShot", "DepthImage", "LoopSprite", "ParamCache", "PoseCache", "Sprite",
     "actor_layer", "bake_shot", "param_base", "param_values",
 ]  # fmt: skip

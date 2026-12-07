@@ -41,6 +41,7 @@ from history_shorts.config import Script, Theme, load_script, load_theme
 from history_shorts.errors import Issue, Issues, ValidationFailed
 from history_shorts.ffmpeg import FfmpegInfo
 from history_shorts.shots.bake import BakedShot, bake_shot
+from history_shorts.shots.characters import character_issues
 from history_shorts.shots.composite import ShotFrames
 from history_shorts.shots.timeline import ShotSpan, build_timeline
 from history_shorts.shots.transitions import frame_at, frame_count, match_issues, open_shot
@@ -91,7 +92,9 @@ def _fingerprint(script: Script, theme: Theme) -> str:
 
 def _picklable(shot: BakedShot) -> BakedShot:
     """``shot`` with plain dicts for its read-only mappings (``mappingproxy`` won't pickle)."""
-    return dataclasses.replace(shot, sprites=dict(shot.sprites), params=dict(shot.params))
+    return dataclasses.replace(
+        shot, sprites=dict(shot.sprites), params=dict(shot.params), poses=dict(shot.poses)
+    )
 
 
 class _Shots(Sequence[ShotFrames]):
@@ -266,9 +269,14 @@ def _encode_parallel(job: _Job, segments: list[_Segment], workers: int) -> None:
 def timeline_issues(
     script: Script, theme: Theme, durations: list[float]
 ) -> tuple[list[ShotSpan], list[Issue]]:
-    """The timeline with every warning and error found building it and checking ``match``."""
+    """The timeline with every warning and error found building it, checking ``match`` and
+    checking moving characters (formation or crew, FR-48 over the shot)."""
     spans, found = build_timeline(script, durations, theme.animation, theme.video.fps)
-    return spans, [*found, *match_issues(spans, theme, script.path.name)]
+    return spans, [
+        *found,
+        *match_issues(spans, theme, script.path.name),
+        *character_issues(spans, script, theme),
+    ]
 
 
 def _checked_spans(script: Script, theme: Theme, durations: list[float]) -> list[ShotSpan]:

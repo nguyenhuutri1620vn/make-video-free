@@ -33,7 +33,8 @@ def _empty() -> Mapping[str, float]:
 
 @dataclass(frozen=True, slots=True)
 class Transform:
-    """Where an actor is: position, rotation (degrees), scale, opacity, mirror (1 or -1)."""
+    """Where an actor is: position, rotation (degrees), scale, opacity, mirror (1 or -1).
+    ``squash`` (0..1) narrows the actor horizontally while it turns (``characters.walk``)."""
 
     x: float
     y: float
@@ -41,6 +42,7 @@ class Transform:
     scale: float = 1.0
     opacity: float = 1.0
     mirror: int = 1
+    squash: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
