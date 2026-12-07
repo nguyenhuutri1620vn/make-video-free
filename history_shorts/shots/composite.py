@@ -49,6 +49,7 @@ from history_shorts.shots.tracks import (
     CameraJoin,
     actor_at,
     camera_at,
+    drawn_height,
     fill_view,
     param_at,
     screen_speed,
@@ -459,7 +460,7 @@ class ShotFrames:
         local = cairo.Matrix(x0=-ax, y0=-ay)
         local = local.multiply(cairo.Matrix(xx=scale * flip, yy=scale))
         local = local.multiply(cairo.Matrix.init_rotate(math.radians(pose.rotate)))
-        height = getattr(placed, "height", 0.0) * scale
+        height = drawn_height(placed.height, pose.scale, placed.drawn_scale)
         bob = walk_bob_at(self.span, actor, t, self.spec, height) if height > 0 else 0.0
         x = placed.origin[0] + ax + pose.x - rest.x
         y = placed.origin[1] + ay + pose.y - rest.y + bob

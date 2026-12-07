@@ -584,10 +584,10 @@ def _check_actions(script: Script, theme: Theme, issues: Issues) -> None:
             issues.warning(name, f"{base}.actions", "actions only move on a living slide")
         styles = {item.spec.id: (item.spec, style) for item, style, _ in placed if item.spec.id}
         seconds = slide_duration(slide, theme.video.fps)
-        _check_action_list(name, base, slide.actions, styles, ids, seconds, issues)
+        check_action_list(name, base, slide.actions, styles, ids, seconds, issues)
 
 
-def _check_action_list(
+def check_action_list(
     name: str,
     base: str,
     actions: Sequence[SlideAction],
@@ -596,6 +596,9 @@ def _check_action_list(
     seconds: float,
     issues: Issues,
 ) -> None:
+    """M10 rules for timed actions (slide actions; shot ``action`` moves reuse it): known
+    character, no overlap per character, raise_flag needs a flag, stand_up needs a crouch.
+    Paths are ``{base}.actions[k]``."""
     known = ", ".join(sorted(ids)) or "none"
     last_end: dict[str, tuple[float, int]] = {}
     crouched = {cid: spec.pose != "standing" for cid, (spec, _) in styles.items()}

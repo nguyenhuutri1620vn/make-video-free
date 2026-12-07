@@ -160,6 +160,7 @@ class ParamCache:
     origin: tuple[int, int]
     drawn_scale: float = 1.0
     drawn_mirror: int = 1
+    height: float = 0.0  # 0: not a character (no walk bob)
 
 
 @dataclass(frozen=True, slots=True)
@@ -510,11 +511,22 @@ class _Baker:
     # -- actors ---------------------------------------------------------------------
 
     def pivot(
-        self, actor: ActorSpec, crop: FloatRGBA, origin: tuple[int, int]
+        self, actor: ActorSpec, size: tuple[int, int], origin: tuple[int, int]
     ) -> tuple[float, float]:
+        """The point a drawing of ``size`` (h, w) at ``origin`` turns and scales about."""
         if actor.kind == "part":  # a part turns about its own centre
-            return origin[0] + crop.shape[1] / 2, origin[1] + crop.shape[0] / 2
+            return origin[0] + size[1] / 2, origin[1] + size[0] / 2
         return actor.rest.x, actor.rest.y
+
+    def place(
+        self, actor: ActorSpec, piece: _Piece, size: tuple[int, int], at: tuple[int, int], m: int
+    ) -> tuple[tuple[float, float], tuple[int, int], float, int]:
+        """(anchor, origin, drawn scale, drawn mirror) of a drawing of ``size`` (h, w) cut at
+        canvas point ``at`` with margin ``m``: shared by sprites and pose caches."""
+        pivot = self.pivot(actor, size, at)
+        scale, mirror, (dx, dy) = self.drawn(actor, piece)
+        origin = (at[0] + dx - m, at[1] + dy - m)
+        return (pivot[0] - origin[0], pivot[1] - origin[1]), origin, scale, mirror
 
     def drawn(self, actor: ActorSpec, piece: _Piece) -> tuple[float, int, tuple[int, int]]:
         """Scale, mirror and (dx, dy) placement of the drawing relative to its layer. A layer
@@ -527,11 +539,10 @@ class _Baker:
 
     def sprite(self, actor: ActorSpec, piece: _Piece) -> Sprite:
         crop, at = _crop(self.matte([piece]))
-        pivot = self.pivot(actor, crop, at)
-        scale, mirror, (dx, dy) = self.drawn(actor, piece)
-        padded, origin = _with_margin(crop, (at[0] + dx, at[1] + dy))
+        padded, _ = _with_margin(crop, at)
+        m = (padded.shape[0] - crop.shape[0]) // 2
+        anchor, origin, scale, mirror = self.place(actor, piece, crop.shape[:2], at, m)
         path = self.save(f"sprite_{actor.id}.npy", padded)
-        anchor = (pivot[0] - origin[0], pivot[1] - origin[1])
         size = (padded.shape[0], padded.shape[1])
         person = self.person(actor)
         height = person.placed.placement.height if person is not None else 0.0
@@ -558,8 +569,10 @@ class _Baker:
         index = {pose: n for n, pose in enumerate(distinct)}
         box = self.pose_box(person, piece, distinct)
         m = math.ceil(math.hypot(box.height, box.width) * ROTATE_MARGIN)
-        x0, y0 = int(box.x0), int(box.y0)
-        scale, mirror, _ = self.drawn(actor, piece)
+        at = (int(box.x0), int(box.y0))
+        anchor, origin, scale, mirror = self.place(
+            actor, piece, (int(box.height), int(box.width)), at, m
+        )
         paths = []
         for n, pose in enumerate(distinct):
 
@@ -569,9 +582,7 @@ class _Baker:
             crop = _box_crop(matte(draw, CANVAS_H, CANVAS_W), box)
             padded = np.pad(crop, ((m, m), (m, m), (0, 0)))
             paths.append(self.save(f"pose_{actor.id}_{n:03d}.npy", _u8(padded)))
-        origin = (x0 - m, y0 - m)
         size = (int(box.height) + 2 * m, int(box.width) + 2 * m)
-        anchor = (actor.rest.x - origin[0], actor.rest.y - origin[1])
         frames = tuple(index[pose] for pose in poses)
         height = person.placed.placement.height
         return PoseCache(

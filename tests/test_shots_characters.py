@@ -214,3 +214,95 @@ def test_turn_midpoint_frame_draws(tmp_script: ScriptFactory, theme: Any, tmp_pa
     frames = ShotFrames(bake_shot(span, script, theme, tmp_path / "bake", FPS), span, theme)
     for t in (0.25, 0.5, 0.75):  # zero width at 0.5: nothing to draw, but no crash
         assert len(frames.frame(t)) == 1080 * 1920 * 3
+
+
+@pytest.mark.parametrize(
+    ("prop", "action", "words"),
+    [("spear", "raise_flag", "holding a flag"), ("spear", "stand_up", "kneeling or seated")],
+)
+def test_shot_actions_follow_m10_rules(
+    tmp_script: ScriptFactory, theme: Any, prop: str, action: str, words: str
+) -> None:
+    moves = [
+        {"actor": "gen", "walk_to": [400, 1100], "at": 0.0, "for": 0.2},
+        {"actor": "gen", "action": action, "at": 0.3},
+    ]
+    script = _load(tmp_script, moves, [_people(prop)])
+    spans, _ = build_timeline(script, DURATIONS, theme.animation, FPS)
+    found = [i for i in character_issues(spans, script, theme) if words in i.message]
+    assert len(found) == 1 and found[0].severity == "error"
+    assert '"gen"' in found[0].message
+    assert found[0].path == "slides[0].moves[1].action"
+
+
+def test_shot_actions_valid_sequence_passes(tmp_script: ScriptFactory, theme: Any) -> None:
+    moves = [
+        {"actor": "gen", "action": "kneel", "at": 0.0},
+        {"actor": "gen", "action": "stand_up", "at": 1.3},
+    ]
+    script = _load(tmp_script, moves, [_people("flag")])
+    spans, _ = build_timeline(script, DURATIONS, theme.animation, FPS)
+    assert character_issues(spans, script, theme) == []
+
+
+def _alpha_box(rgba: Any) -> tuple[int, int, int, int]:
+    ys, xs = np.nonzero(rgba[..., 3] > 0)
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def test_pose_cache_placed_like_sprite(
+    tmp_script: ScriptFactory, theme: Any, tmp_path: Path
+) -> None:
+    # extra ``actors`` layers make no character actors: a character's declared rest is its
+    # own x and baseline, here apart from the layer's baseline (1100)
+    band = _people(baseline=1150)
+    band["items"].append({"role": "general", "x": 800, "height": 300})
+    script = _load(tmp_script, [{"actor": "gen", "action": "bow", "at": 0.5}], [band])
+    span = _span(script, theme)
+    baked = bake_shot(span, script, theme, tmp_path / "bake", FPS)
+    sprite, cache = baked.sprites["gen"], baked.poses["gen"]
+    canvas = (cache.origin[0] + cache.anchor[0], cache.origin[1] + cache.anchor[1])
+    assert canvas == pytest.approx((300, 1150))
+    assert canvas == pytest.approx(
+        (sprite.origin[0] + sprite.anchor[0], sprite.origin[1] + sprite.anchor[1])
+    )
+    still = np.load(sprite.path, allow_pickle=False)
+    rest = np.load(cache.paths[cache.frames[0]], allow_pickle=False)
+    sx0, sy0, sx1, sy1 = _alpha_box(still)
+    px0, py0, px1, py1 = _alpha_box(rest)
+    so, po = sprite.origin, cache.origin
+    for a, b in (
+        (sx0 + so[0], px0 + po[0]),
+        (sy1 + so[1], py1 + po[1]),
+        (sx1 + so[0], px1 + po[0]),
+    ):
+        assert abs(a - b) <= 2  # the jointed rest pose lands where the still figure does
+
+
+def test_pose_drawings_hold_only_the_actor(
+    tmp_script: ScriptFactory, theme: Any, tmp_path: Path
+) -> None:
+    people = _people()
+    people["items"].append({"role": "general", "x": 800, "height": 300})
+    script = _load(tmp_script, [{"actor": "gen", "action": "bow", "at": 0.2}], [people])
+    span = _span(script, theme)
+    baked = bake_shot(span, script, theme, tmp_path / "bake", FPS)
+    cache = baked.poses["gen"]
+    for path in cache.paths:
+        x0, _, x1, _ = _alpha_box(np.load(path, allow_pickle=False))
+        assert cache.origin[0] + x1 < 700  # the other general (x 800) is never in a pose
+    assert any(0 in plane.layer_indices for plane in baked.background)  # it stays behind
+
+
+def test_rotation_widens_union_box(tmp_script: ScriptFactory, theme: Any) -> None:
+    from history_shorts.shots.characters import shot_boxes
+
+    still = _load(tmp_script, [{"actor": "gen", "to": {"x": 320}, "at": 0.2, "for": 1.0}])
+    tilted = _load(
+        tmp_script, [{"actor": "gen", "to": {"x": 320, "rotate": 30}, "at": 0.2, "for": 1.0}]
+    )
+    boxes = []
+    for script in (still, tilted):
+        span = _span(script, theme)
+        boxes.append(shot_boxes(span, _person(script, theme, span), theme))
+    assert boxes[1].head.x1 > boxes[0].head.x1 + 30  # the head swings out when tilted

@@ -154,6 +154,12 @@ def actor_at(span: ShotSpan, actor: ActorSpec, t: float, spec: AnimationSpec) ->
     return cur
 
 
+def drawn_height(height: float, scale: float, drawn_scale: float) -> float:
+    """On-canvas height of a figure ``height`` px tall as drawn at ``drawn_scale`` when the
+    actor's scale is ``scale``: what its walk bob and FR-48 boxes both use."""
+    return height * scale / drawn_scale
+
+
 def walk_bob_at(
     span: ShotSpan, actor: ActorSpec, t: float, spec: AnimationSpec, height: float
 ) -> float:

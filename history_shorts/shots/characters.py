@@ -15,6 +15,8 @@ path, bob, turns, scale and action poses) against the seal, tag, text and other 
 from __future__ import annotations
 
 import dataclasses
+import math
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -29,7 +31,7 @@ from history_shorts.characters.timeline import timeline
 from history_shorts.chrome import seal_box, tag_box
 from history_shorts.compose import GROUND_LAYER, rng_for
 from history_shorts.config import Palette, Script, Theme
-from history_shorts.errors import Issue
+from history_shorts.errors import Issue, Issues
 from history_shorts.primitives import Box
 from history_shorts.scene.boat import crew_placements
 from history_shorts.scene.people import CHAR_KEY, CHAR_STRIDE, placed_characters
@@ -38,7 +40,7 @@ from history_shorts.scene_config import BoatLayer, CharactersLayer, Layer
 from history_shorts.script_config import SlideAction
 from history_shorts.shots.model import CAMERA, ActorSpec
 from history_shorts.shots.timeline import ShotSpan
-from history_shorts.shots.tracks import actor_at, walk_bob_at
+from history_shorts.shots.tracks import actor_at, drawn_height, walk_bob_at
 from history_shorts.text import TextFitError, plan_text
 
 Group = Literal["free", "formation", "crew"]
@@ -177,30 +179,54 @@ def _union(a: FigureBoxes, b: FigureBoxes) -> FigureBoxes:
     return FigureBoxes(a.head.union(b.head), a.body.union(b.body), prop)
 
 
+def _turned(box: Box, pivot: tuple[float, float], degrees: float) -> Box:
+    """Bounds of ``box`` turned by ``degrees`` about ``pivot`` (as Cairo rotates, y down)."""
+    if not degrees:
+        return box
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    px, py = pivot
+    xs, ys = [], []
+    for x in (box.x0, box.x1):
+        for y in (box.y0, box.y1):
+            dx, dy = x - px, y - py
+            xs.append(px + dx * c - dy * s)
+            ys.append(py + dx * s + dy * c)
+    return Box(min(xs), min(ys), max(xs), max(ys))
+
+
+def _turned_boxes(boxes: FigureBoxes, pivot: tuple[float, float], degrees: float) -> FigureBoxes:
+    prop = None if boxes.prop is None else _turned(boxes.prop, pivot, degrees)
+    return FigureBoxes(
+        _turned(boxes.head, pivot, degrees), _turned(boxes.body, pivot, degrees), prop
+    )
+
+
 def _own(boxes: FigureBoxes) -> list[Box]:
     return [b for b in (boxes.head, boxes.body, boxes.prop) if b is not None]
 
 
 def shot_boxes(span: ShotSpan, person: Person, theme: Theme) -> FigureBoxes:
     """FR-48 boxes holding the person in every frame of the shot: its walk (with the bob),
-    moves, scale, turns and action poses (idle sway left out, as on living slides)."""
+    moves, scale, rotation, turns and action poses (idle sway left out, as on living
+    slides). A rotated frame adds the bounds of its rotated boxes."""
     spec, fps = theme.animation, theme.video.fps
     poses = pose_frames(span, person, theme, fps)
     height = person.placed.placement.height
-    seen: set[tuple[float, float, float, int, Pose | None]] = set()
+    seen: set[tuple[float, float, float, float, int, Pose | None]] = set()
     total: FigureBoxes | None = None
     for i in range(round((span.end - span.start) * fps) + 1):
         t = span.start + i / fps
         at = actor_at(span, person.actor, t, spec)
-        h = height * at.scale
+        h = drawn_height(height, at.scale, person.actor.rest.scale)
         y = at.y + walk_bob_at(span, person.actor, t, spec, h)
         pose = poses[i] if poses is not None else None
-        key = (at.x, y, h, at.mirror, pose)
+        key = (at.x, y, h, at.rotate, at.mirror, pose)
         if key in seen or h <= 0:
             continue
         seen.add(key)
         style = person.style if pose is None else dataclasses.replace(person.style, pose=pose)
         boxes = figure_boxes(style, Placement(at.x, y, h, at.mirror))
+        boxes = _turned_boxes(boxes, (at.x, y), at.rotate)
         total = boxes if total is None else _union(total, boxes)
     return total if total is not None else figure_boxes(person.style, person.placed.placement)
 
@@ -264,6 +290,7 @@ def _span_issues(
         person = person_for(layers, actors[actor_id], theme.palette)
         if person is not None:
             people[actor_id] = person
+    yield from _action_issues(file, span, script, people)
     reach = {actor_id: shot_boxes(span, p, theme) for actor_id, p in people.items()}
     targets = list(_targets(span, script, theme))
     for actor_id, boxes in reach.items():
@@ -281,6 +308,47 @@ def _span_issues(
                     "error",
                 )
         yield from _head_issues(file, path, actor_id, people, reach, layers, theme.palette)
+
+
+_BASE: Final = "@"
+_FIELDS: Final = {".do": ".action", ".who": ".actor"}  # SlideAction field -> Move field
+
+
+def _action_issues(
+    file: str, span: ShotSpan, script: Script, people: dict[str, Person]
+) -> Iterator[Issue]:
+    """The M10 action rules (``checks.check_action_list``) over the shot's ``action``
+    moves of free-standing characters, in shot-local time; paths name the moves."""
+    from history_shorts.checks import check_action_list
+
+    numbered = [(index, j) for index in span.slides for j in range(len(script.slides[index].moves))]
+    actions: list[SlideAction] = []
+    paths: list[str] = []
+    for (index, j), m in zip(numbered, span.moves, strict=True):
+        if m.move.action is None or m.move.actor not in people:
+            continue
+        seconds = m.end - m.start if m.move.dur > 0 else None
+        actions.append(SlideAction(m.move.actor, m.move.action, m.start - span.start, seconds))
+        paths.append(f"slides[{index}].moves[{j}]")
+    if not actions:
+        return
+    styles = {aid: (p.placed.spec, p.style) for aid, p in people.items()}
+    ids = {aid: aid for aid in people}
+    found = Issues()
+    check_action_list(file, _BASE, actions, styles, ids, span.end - span.start, found)
+    pattern = re.compile(rf"^{re.escape(_BASE)}\.actions\[(\d+)\](.*)$")
+    for issue in found.items:
+        match = pattern.match(issue.path)
+        if match is None:
+            yield issue
+            continue
+        k, field = int(match.group(1)), match.group(2)
+        message = re.sub(r"actions\[(\d+)\]", lambda g: paths[int(g.group(1))], issue.message)
+        yield dataclasses.replace(
+            issue,
+            path=paths[k] + _FIELDS.get(field, field),
+            message=f'character actor "{actions[k].who}": {message}',
+        )
 
 
 def _head_issues(
