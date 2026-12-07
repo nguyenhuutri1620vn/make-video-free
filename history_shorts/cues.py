@@ -14,7 +14,7 @@ from typing import Final
 from history_shorts.config import Script, Slide, Theme
 from history_shorts.errors import Issue
 from history_shorts.ffmpeg import VoiceInput
-from history_shorts.script_config import LIVING_LEVEL, SCHEMA_LEVELS
+from history_shorts.script_config import LIVING_LEVEL, SCHEMA_LEVELS, SHOT_LEVEL
 from history_shorts.sfx import SynthJob
 from history_shorts.video import overlaps
 
@@ -117,6 +117,43 @@ def _auto_whoosh(
     )
 
 
+SHOT_WHOOSH_PAN: Final = {
+    "left": (1.0, -1.0),
+    "right": (-1.0, 1.0),
+    "up": (0.0, 0.0),
+    "down": (0.0, 0.0),
+}
+
+
+def _shot_whooshes(script: Script, durations: list[float], theme: Theme) -> list[SynthJob]:
+    """The automatic whoosh of every ``follow`` or ``match`` shot join (M14), at the shot's
+    first slide: centred for ``match``, panned by direction for ``follow``."""
+    from history_shorts.shots.timeline import build_timeline
+
+    spans, _ = build_timeline(script, durations, theme.animation, theme.video.fps)
+    jobs: list[SynthJob] = []
+    for span in spans:
+        transition = span.shot.transition
+        if span.overlap_in <= 0 or transition.kind not in ("follow", "match"):
+            continue
+        if not span.shot.auto_sfx:
+            continue
+        pan = SHOT_WHOOSH_PAN.get(transition.direction or "", (0.0, 0.0))
+        jobs.append(
+            SynthJob(
+                name="whoosh",
+                slide_index=span.slides[0],
+                cue_index=AUTO_CUE_INDEX,
+                delay_ms=round(max(span.start - WHOOSH_LEAD, 0.0) * 1000),
+                gain_db=theme.sfx.auto_whoosh_db,
+                duration=span.overlap_in + 2 * WHOOSH_LEAD,
+                pan=pan if transition.kind == "follow" else (0.0, 0.0),
+                auto=True,
+            )
+        )
+    return jobs
+
+
 def synth_jobs(script: Script, durations: list[float], theme: Theme) -> tuple[SynthJob, ...]:
     """Every synthesized sound on the timeline: named cues, then (2.2) automatic whooshes."""
     starts = _starts(durations)
@@ -135,7 +172,10 @@ def synth_jobs(script: Script, durations: list[float], theme: Theme) -> tuple[Sy
         for number, cue in enumerate(slide.sfx)
         if cue.sound is not None
     ]
-    if SCHEMA_LEVELS.get(script.schema_version, 0) >= LIVING_LEVEL:
+    level = SCHEMA_LEVELS.get(script.schema_version, 0)
+    if level >= SHOT_LEVEL:
+        jobs.extend(_shot_whooshes(script, durations, theme))
+    elif level >= LIVING_LEVEL:
         transitions = [slide.transition for slide in script.slides]
         gaps = overlaps(durations, transitions, theme.transition.duration, theme.video.fps)
         for index, slide in enumerate(script.slides):

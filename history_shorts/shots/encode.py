@@ -263,11 +263,18 @@ def _encode_parallel(job: _Job, segments: list[_Segment], workers: int) -> None:
     _raise_first_failure(futures)
 
 
+def timeline_issues(
+    script: Script, theme: Theme, durations: list[float]
+) -> tuple[list[ShotSpan], list[Issue]]:
+    """The timeline with every warning and error found building it and checking ``match``."""
+    spans, found = build_timeline(script, durations, theme.animation, theme.video.fps)
+    return spans, [*found, *match_issues(spans, theme, script.path.name)]
+
+
 def _checked_spans(script: Script, theme: Theme, durations: list[float]) -> list[ShotSpan]:
     """The timeline; its errors and ``match`` errors abort the render (``ValidationFailed``)."""
     fps = theme.video.fps
-    spans, found = build_timeline(script, durations, theme.animation, fps)
-    issues: list[Issue] = [*found, *match_issues(spans, theme, script.path.name)]
+    spans, issues = timeline_issues(script, theme, durations)
     for issue in issues:
         if issue.severity == "warning":
             log.warning("%s", issue.format())
@@ -292,6 +299,13 @@ def _bake(spans: list[ShotSpan], script: Script, theme: Theme, root: Path) -> tu
         bake_shot(span, script, theme, root / f"shot_{n:02d}", fps, outgoing=after)
         for n, (span, after) in enumerate(zip(spans, [*spans[1:], None], strict=True))
     )
+
+
+def bake_spans(
+    spans: list[ShotSpan], script: Script, theme: Theme, root: Path
+) -> tuple[BakedShot, ...]:
+    """Bake every shot under ``root`` (the preview shows them without encoding)."""
+    return _bake(spans, script, theme, root)
 
 
 def _run_steps(
@@ -381,4 +395,12 @@ def render_shots(
     return out
 
 
-__all__ = ["SEGMENT_SECONDS", "SEGMENT_THREADS", "frame_ranges", "render_shots", "segment_frames"]
+__all__ = [
+    "SEGMENT_SECONDS",
+    "SEGMENT_THREADS",
+    "bake_spans",
+    "frame_ranges",
+    "render_shots",
+    "segment_frames",
+    "timeline_issues",
+]

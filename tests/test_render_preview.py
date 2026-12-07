@@ -524,3 +524,18 @@ def test_preview_ignores_living(tmp_path: Path, tmp_script: Any) -> None:  # M9
     still, living = outs
     assert (still / "slides" / "01.png").read_bytes() == (living / "slides" / "01.png").read_bytes()
     assert sorted(p.name for p in (living / "slides").iterdir()) == ["01.png"]
+
+
+def test_preview_26_writes_contact_sheets(
+    repo_root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = repo_root / "tests" / "data" / "shots_min" / "script.json"
+    out = tmp_path / "res" / "v.mp4"
+    code, text = run(["render", "--script", str(script), "--out", str(out), "--preview"], capsys)
+    assert code == 0, text
+    sheets = out.parent / "shots"
+    assert pngs(sheets) == ["a.png", "b.png"]
+    assert not (out.parent / "slides").exists()
+    with Image.open(sheets / "a.png") as image:
+        assert image.width >= 270 and image.height > 480
+    assert f"Rendered 2 shot contact sheets to {sheets}" in text

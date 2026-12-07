@@ -84,3 +84,40 @@ def test_shake_without_living_warns(tmp_script: ScriptFactory) -> None:  # RF-5
     script = _load(tmp_script, "2.2", {"title": "A", "duration": 3, "sfx": sfx})
     issues = cues.cue_problems(script, [3.0])
     assert [(i.path, i.severity) for i in issues] == [("slides[0].sfx[0].shake", "warning")]
+
+
+def _shot_script(tmp_script: ScriptFactory, transition: Any, **second: Any) -> Any:
+    shots = {
+        "a": {"scene": {"layers": [{"type": "river", "y": 900, "height": 120}]}},
+        "b": {
+            "scene": {"layers": [{"type": "river", "y": 700, "height": 120}]},
+            "transition": transition,
+            **second,
+        },
+    }
+    slides = [
+        {"title": "A", "shot": "a", "duration": 3},
+        {"title": "B", "shot": "b", "duration": 3},
+        {"title": "C", "shot": "b", "duration": 3},
+    ]
+    path = tmp_script(slides=slides, extra={"schema_version": "2.6", "shots": shots})
+    return load_script(path)[0]
+
+
+def test_shot_transition_auto_whoosh(tmp_script: ScriptFactory, theme: Theme) -> None:
+    durations = [3.0, 3.0, 3.0]
+    follow = _shot_script(tmp_script, {"kind": "follow", "direction": "left"})
+    (job,) = cues.synth_jobs(follow, durations, theme)
+    assert (job.name, job.slide_index, job.auto, job.pan) == ("whoosh", 1, True, (1.0, -1.0))
+    assert job.delay_ms == 2800
+    right = _shot_script(tmp_script, {"kind": "follow", "direction": "right"})
+    assert cues.synth_jobs(right, durations, theme)[0].pan == (-1.0, 1.0)
+    down = _shot_script(tmp_script, {"kind": "follow", "direction": "down"})
+    assert cues.synth_jobs(down, durations, theme)[0].pan == (0.0, 0.0)
+    for quiet in ("cut", "dissolve"):
+        assert cues.synth_jobs(_shot_script(tmp_script, quiet), durations, theme) == ()
+
+
+def test_shot_whoosh_opt_out(tmp_script: ScriptFactory, theme: Theme) -> None:
+    script = _shot_script(tmp_script, {"kind": "follow", "direction": "left"}, auto_sfx=False)
+    assert cues.synth_jobs(script, [3.0, 3.0, 3.0], theme) == ()

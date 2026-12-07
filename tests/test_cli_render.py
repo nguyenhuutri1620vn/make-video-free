@@ -459,3 +459,40 @@ def test_unknown_ffmpeg_version_prints_warn_line(
     code, text = run_cli(argv_for(tmp_script(slides=TWO), tmp_path / "v.mp4"), capsys)
     assert code == 0, text
     assert "WARN could not determine the FFmpeg version (dev build?); continuing" in text
+
+
+SHOTS_FIXTURE = Path(__file__).parent / "data" / "shots_min" / "script.json"
+
+
+def test_render_26_uses_shots_pipeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_ffmpeg: list[list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from history_shorts.shots import encode
+
+    calls: list[object] = []
+
+    def fake_render(info, script, theme, durations, opts, timings):  # type: ignore[no-untyped-def]
+        calls.append((durations, opts.jobs))
+        timings["bake"] = 0.5
+        opts.out.parent.mkdir(parents=True, exist_ok=True)
+        opts.out.write_bytes(b"x")
+        return opts.out
+
+    def no_assemble(*args: object, **kwargs: object) -> None:
+        raise AssertionError("assemble must not run for a 2.6 script")
+
+    monkeypatch.setattr(encode, "render_shots", fake_render)
+    monkeypatch.setattr("history_shorts.cli.assemble", no_assemble)
+    out = tmp_path / "v.mp4"
+    code, text = run_cli(argv_for(SHOTS_FIXTURE, out, "--jobs", "2"), capsys)
+    assert code == 0, text
+    assert len(calls) == 1
+    assert calls[0] == ([1.0, 0.8, 0.8], 2)
+    assert "Slides: 3" in text.splitlines()
+    data = json.loads((tmp_path / "v.report.json").read_text(encoding="utf-8"))
+    assert [s["id"] for s in data["shots"]] == ["a", "b"]
+    assert {"render_shots", "bake"} <= data["timings"].keys()
+    assert "render_slides" not in data["timings"]
