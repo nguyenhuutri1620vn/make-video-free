@@ -4,11 +4,14 @@ A ``ShotFrames`` reads a ``BakedShot`` once (every ``.npy`` becomes a premultipl
 Cairo surface; loop and parameter frames on first use) and then draws any time of the shot:
 
 1. the picture (``picture``): background planes, loops and actors in the still's layer order,
-   each placed by the camera scaled by its depth's parallax factor (``depth_view``); actors
-   are clipped to the visual region and motion-blurred when they move fast on screen;
+   each placed by the camera scaled by its depth's parallax factor (``depth_view``), all
+   clipped to the picture window (``layout.PICTURE_WINDOW``: the visual region's rows inside
+   the gold frame's inner rule); outside it only the opaque ground plane shows, unmoved, so a
+   camera move never changes a pixel there. Actors are motion-blurred when they move fast;
 2. the finish (``finish_frame``), in the still's order: the waves over the scene, then
    ``clip((img + sheen) * grain)``, the gold frame, the slide's tone, the chrome, the slide's
-   text (cross-faded from the previous slide's text over ``text_fade_s``).
+   text (at a slide start the previous text fades out over the first half of
+   ``text_fade_s`` and the new one fades in over the second; what both share stays).
 
 A shot joined to its neighbours (``transitions.open_shots``) also knows the next shot, for the
 automatic push-in of a ``match`` join, and the previous shot's last text, to fade from it.
@@ -29,9 +32,10 @@ import cairo
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
+from scipy import ndimage
 
 from history_shorts.config import LivingSpec, Theme
-from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
+from history_shorts.layout import CANVAS_H, CANVAS_W, PICTURE_WINDOW
 from history_shorts.scene.templates import expand
 from history_shorts.scene_config import Depth
 from history_shorts.shots.bake import (
@@ -60,8 +64,9 @@ from history_shorts.textures import tone_matrix
 U8 = NDArray[np.uint8]
 F32 = NDArray[np.float32]
 
-_VISUAL: Final = REGIONS["visual"]
+_VISUAL: Final = PICTURE_WINDOW
 _SCREEN_CENTRE: Final = ((_VISUAL.x0 + _VISUAL.x1) / 2, (_VISUAL.y0 + _VISUAL.y1) / 2)
+TEXT_SHARED_MARGIN: Final = 16  # px from any change within which text counts as changing
 _AT_SLIDE: Final = 1e-9  # a time this close after a slide start belongs to that slide
 _FLAT: Final = 1e-6  # |det| of an actor matrix below which it draws nothing
 _PHASE_EPS: Final = 1e-6  # keeps a loop frame index from flooring one short
@@ -149,7 +154,8 @@ def _paint_drawn(
 
 
 def clip_visual(ctx: cairo.Context[cairo.ImageSurface], outside: bool = False) -> None:
-    """Clip ``ctx`` to the visual region of the canvas, or to everything outside it."""
+    """Clip ``ctx`` to the picture window (``layout.PICTURE_WINDOW``), or to everything
+    outside it."""
     matrix, rule = ctx.get_matrix(), ctx.get_fill_rule()
     ctx.identity_matrix()
     ctx.new_path()
@@ -250,6 +256,9 @@ class ShotFrames:
         self.joins = self._joins(outgoing)
         self._finish_planes()
         self.lead = _u8_surface(lead_text) if lead_text is not None else None
+        self._splits: dict[
+            int, tuple[cairo.ImageSurface, cairo.ImageSurface, cairo.ImageSurface]
+        ] = {}
 
     # -- setup ----------------------------------------------------------------------
 
@@ -366,40 +375,32 @@ class ShotFrames:
     # -- picture --------------------------------------------------------------------
 
     def picture(self, t: float) -> cairo.ImageSurface:
-        """The scene at ``t`` over the whole canvas, before any finish (actors clipped to
-        the visual region): what a transition cross-fades. The automatic ``match`` camera acts
-        inside the visual region only; outside it the shot's own camera stays in charge."""
+        """The scene at ``t`` over the whole canvas, before any finish: inside the picture
+        window everything under the camera (with the automatic ``match`` camera); outside it
+        the ground plane alone, unmoved. What a transition cross-fades."""
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, CANVAS_W, CANVAS_H)
         ctx = cairo.Context(surface)
-        view = self.camera(t)
-        own = camera_at(self.span, t, self.spec, self.actors)
-        if view == own:
-            self._draw_scene(ctx, view, t)
-        else:  # each pixel drawn once: the region by the join camera, the rest by its own
-            ctx.save()
-            clip_visual(ctx)
-            self._draw_scene(ctx, view, t)
-            ctx.restore()
-            self._draw_outside(ctx, own, t)
+        ctx.save()
+        clip_visual(ctx)
+        self._draw_scene(ctx, self.camera(t), t)
+        ctx.restore()
+        self._draw_outside(ctx)
         surface.flush()
         return surface
 
     def paint_outside(self, surface: cairo.ImageSurface, t: float) -> None:
-        """Draw onto ``surface``, outside the visual region only, what ``picture(t)`` shows
-        there (the scene under the shot's own camera; actors never reach it)."""
+        """Draw onto ``surface``, outside the picture window only, what ``picture(t)`` shows
+        there: the ground plane, unmoved (the same at every ``t``)."""
+        del t  # nothing outside the window moves
         ctx = cairo.Context(surface)
-        self._draw_outside(ctx, camera_at(self.span, t, self.spec, self.actors), t)
+        self._draw_outside(ctx)
         surface.flush()
 
-    def _draw_outside(
-        self, ctx: cairo.Context[cairo.ImageSurface], own: CameraView, t: float
-    ) -> None:
+    def _draw_outside(self, ctx: cairo.Context[cairo.ImageSurface]) -> None:
         ctx.save()
         clip_visual(ctx, outside=True)
-        ctx.set_operator(cairo.OPERATOR_CLEAR)  # replaces whatever is there
-        ctx.paint()
-        ctx.set_operator(cairo.OPERATOR_OVER)
-        self._draw_scene(ctx, own, t, actors=False)
+        ctx.set_operator(cairo.OPERATOR_SOURCE)  # replaces whatever is there
+        _paint(ctx, self.planes[0], cairo.Matrix(), extend=cairo.EXTEND_PAD)
         ctx.restore()
 
     def _draw_scene(
@@ -533,9 +534,11 @@ class ShotFrames:
         return rgb.tobytes()
 
     def _draw_text(self, ctx: cairo.Context[cairo.ImageSurface], n: int, t: float) -> None:
-        """Slide ``n``'s text; for ``text_fade_s`` after a later slide's start, a premultiplied
-        mix of the previous slide's text and this one's (a cross-fade of the two frames). The
-        first slide fades from ``lead`` (the previous shot's last text) when there is one."""
+        """Slide ``n``'s text. For ``text_fade_s`` after a slide start the change is
+        sequential: what only the previous text has (the previous slide's, or ``lead``, the
+        previous shot's last text) fades out over the first half, what only this text has
+        fades in over the second half, and what both share stays, so two different titles
+        never overlap."""
         if not self.texts:
             return
         since = t - self.span.slide_starts[n]
@@ -545,13 +548,30 @@ class ShotFrames:
             _paint(ctx, self.texts[n], cairo.Matrix())
             return
         w = max(since, 0.0) / fade
-        ctx.push_group()
-        ctx.set_operator(cairo.OPERATOR_ADD)
-        _paint(ctx, before, cairo.Matrix(), 1 - w)
-        _paint(ctx, self.texts[n], cairo.Matrix(), w)
-        ctx.pop_group_to_source()
-        ctx.set_operator(cairo.OPERATOR_OVER)
-        ctx.paint()
+        shared, old, new = self._text_split(n, before)
+        _paint(ctx, shared, cairo.Matrix())
+        if w < 0.5:
+            _paint(ctx, old, cairo.Matrix(), 1 - 2 * w)
+        else:
+            _paint(ctx, new, cairo.Matrix(), 2 * w - 1)
+
+    def _text_split(
+        self, n: int, before: cairo.ImageSurface
+    ) -> tuple[cairo.ImageSurface, cairo.ImageSurface, cairo.ImageSurface]:
+        """(shared, only before, only now) of slide ``n``'s text and ``before``, cached."""
+        if n not in self._splits:
+            a, b = _pixels(before), _pixels(self.texts[n])
+            differ = np.any(a != b, axis=-1)
+            # near a change counts as changed: glyphs of two titles that happen to overlap
+            # are not "shared"; a tag or bar that is the same on both slides is
+            near = ndimage.binary_dilation(differ, iterations=TEXT_SHARED_MARGIN)
+            same = ~near[..., None]
+            parts = (np.where(same, b, 0), np.where(same, 0, a), np.where(same, 0, b))
+            shared, old, new = (
+                surface_from_rgba(np.ascontiguousarray(p[..., [2, 1, 0, 3]])) for p in parts
+            )
+            self._splits[n] = (shared, old, new)
+        return self._splits[n]
 
     def frame(self, t: float) -> bytes:
         """The finished frame at ``t``: RGB24, 1080x1920, row-major (FFmpeg ``rgb24``)."""

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from history_shorts.config import AnimationSpec
-from history_shorts.layout import REGIONS
+from history_shorts.layout import PICTURE_WINDOW
 from history_shorts.scene_config import LayerScene
 from history_shorts.shots.model import (
     CAMERA,
@@ -31,7 +31,7 @@ from history_shorts.shots.tracks import (
 )
 
 SPEC = AnimationSpec()
-VISUAL = REGIONS["visual"]
+VISUAL = PICTURE_WINDOW  # match fill sizes to the picture window
 
 
 def _actor(x: float = 100.0, y: float = 700.0, id_: str = "a") -> ActorSpec:

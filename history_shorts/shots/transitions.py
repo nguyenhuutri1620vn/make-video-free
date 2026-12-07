@@ -25,17 +25,20 @@ from typing import Final, cast
 
 import cairo
 
+from history_shorts.artwork.load import library_for
+from history_shorts.artwork.path import path_bounds
 from history_shorts.config import AnimationSpec, Theme
 from history_shorts.errors import Issue
-from history_shorts.layout import REGIONS
+from history_shorts.layout import PICTURE_WINDOW
+from history_shorts.scene_config import ArtworkLayer, LayerScene
 from history_shorts.shots.bake import BakedShot
 from history_shorts.shots.composite import ShotFrames, clip_visual, depth_view
 from history_shorts.shots.easing import Ease, ease
-from history_shorts.shots.model import Direction, ShotTransition
+from history_shorts.shots.model import ActorSpec, Direction, ShotTransition
 from history_shorts.shots.timeline import EPS, ShotSpan
 from history_shorts.shots.tracks import actor_at, camera_at, to_screen
 
-_VISUAL: Final = REGIONS["visual"]
+_VISUAL: Final = PICTURE_WINDOW
 _STEP: Final[dict[str, tuple[int, int]]] = {
     "left": (-1, 0),
     "right": (1, 0),
@@ -171,6 +174,27 @@ def frame_at(shots: Sequence[ShotFrames], spans: Sequence[ShotSpan], t: float) -
     return b.frame(t)
 
 
+def _drawn_at(span: ShotSpan, actor: ActorSpec, theme: Theme) -> tuple[float, float]:
+    """The canvas point an actor at rest is drawn about, as the compositor places it: a
+    layer or character at its rest position; a part (whose rest is an offset, 0, 0) at the
+    middle of its own box in its artwork layer."""
+    scene = span.shot.scene
+    if actor.kind != "part" or not isinstance(scene, LayerScene):
+        return (actor.rest.x, actor.rest.y)
+    layer = scene.layers[actor.layer_index]
+    if not isinstance(layer, ArtworkLayer):
+        return (actor.rest.x, actor.rest.y)
+    art = library_for(theme).get(layer.name, theme.palette)
+    part = next((p for p in art.parts if p.id == actor.part), None)
+    if part is None:  # the part check reports it
+        return (actor.rest.x, actor.rest.y)
+    x0, y0, x1, y1 = path_bounds(part.ops)
+    return (
+        layer.x + layer.flip * layer.scale * (x0 + x1) / 2,
+        layer.y + layer.scale * (y0 + y1) / 2,
+    )
+
+
 def _off_screen(
     span: ShotSpan, actor_id: str | None, t: float, theme: Theme
 ) -> tuple[float, float] | None:
@@ -180,8 +204,9 @@ def _off_screen(
     actor = actors[actor_id or ""]
     spec = theme.animation
     pose = actor_at(span, actor, t, spec)
+    cx, cy = _drawn_at(span, actor, theme)
     view = depth_view(camera_at(span, t, spec, actors), actor.depth, theme.living)
-    x, y = to_screen(view, (pose.x, pose.y))
+    x, y = to_screen(view, (cx + pose.x - actor.rest.x, cy + pose.y - actor.rest.y))
     if _VISUAL.x0 <= x <= _VISUAL.x1 and _VISUAL.y0 <= y <= _VISUAL.y1:
         return None
     return (x, y)

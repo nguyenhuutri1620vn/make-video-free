@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from history_shorts.config import load_script
-from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
+from history_shorts.layout import CANVAS_H, CANVAS_W, PICTURE_WINDOW
 from history_shorts.shots.bake import bake_shot
 from history_shorts.shots.composite import ShotFrames, _pixels
 from history_shorts.shots.timeline import ShotSpan, build_timeline
@@ -25,7 +25,7 @@ from history_shorts.shots.transitions import (
 
 FPS = 10
 DURATIONS = [1.6, 1.6]
-VISUAL = REGIONS["visual"]
+VISUAL = PICTURE_WINDOW  # where the picture shows and joins
 TURTLE = {"type": "artwork", "name": "turtle", "x": 600, "y": 1000, "scale": 0.5, "id": "turtle"}
 KAME = {**TURTLE, "x": 400, "y": 800, "id": "kame"}
 RIVER = {"type": "river", "y": 900, "height": 120}
@@ -145,6 +145,34 @@ def test_match_requires_actors_on_screen_at_join(tmp_path: Path, theme: Any) -> 
     assert issues[0].path == "shots.b.transition.to"
 
 
+def test_match_part_actor_is_placed_where_it_is_drawn(tmp_path: Path, theme: Any) -> None:
+    """A part actor's rest is an offset (0, 0), not a canvas point: the check places the part
+    where it is drawn (its layer's place plus the part's own box), so an on-screen part passes
+    and only a part really moved out of the picture is reported."""
+    shots = {
+        "a": {"scene": {"layers": [dict(TURTLE)]}},
+        "b": {
+            "scene": {"layers": [RIVER, dict(KAME)]},
+            "transition": {"kind": "match", "from": "turtle.p6", "to": "kame"},
+        },
+    }
+    data = {"schema_version": "2.6", "title": "Thử", "sources": ["Nguồn"], "shots": shots}
+    for name, offset in (("on", {"x": 0}), ("off", {"y": 2000})):
+        root = tmp_path / name
+        root.mkdir()
+        slides = [
+            {"title": "Mở đầu", "shot": "a", "moves": [{"actor": "turtle.p6", "to": offset}]},
+            {"title": "Tiếp theo", "shot": "b"},
+        ]
+        path = root / "script.json"
+        path.write_text(json.dumps({**data, "slides": slides}, ensure_ascii=False), "utf-8")
+        script, _ = load_script(path)
+        spans, _ = build_timeline(script, DURATIONS, theme.animation, FPS)
+        issues = match_issues(spans, theme, "script.json")
+        expected = [] if name == "on" else ["shots.b.transition.from"]
+        assert [i.path for i in issues] == expected, name
+
+
 def test_match_pushes_in_then_cross_fades_while_filled(built: Any, theme: Any) -> None:
     _, spans, (a, b) = built("match")
     span = spans[1]
@@ -190,12 +218,14 @@ def test_follow_moves_in_direction(built: Any, theme: Any, direction: str) -> No
     if direction == "left":
         s = (VISUAL.x1 - VISUAL.x0) // 2
         rows = slice(VISUAL.y0, VISUAL.y1)
-        assert np.abs(joined[rows, : VISUAL.x1 - s] - pa[rows, s:]).max() <= 1
-        assert np.abs(joined[rows, VISUAL.x1 - s :] - pb[rows, :s]).max() <= 1
+        x0, x1 = VISUAL.x0, VISUAL.x1
+        assert np.abs(joined[rows, x0 : x1 - s] - pa[rows, x0 + s : x1]).max() <= 1
+        assert np.abs(joined[rows, x1 - s : x1] - pb[rows, x0 : x0 + s]).max() <= 1
     else:
         s = (VISUAL.y1 - VISUAL.y0) // 2
-        assert np.abs(joined[VISUAL.y0 : VISUAL.y1 - s] - pa[VISUAL.y0 + s : VISUAL.y1]).max() <= 1
-        assert np.abs(joined[VISUAL.y1 - s : VISUAL.y1] - pb[VISUAL.y0 : VISUAL.y0 + s]).max() <= 1
+        y0, y1, cols = VISUAL.y0, VISUAL.y1, slice(VISUAL.x0, VISUAL.x1)
+        assert np.abs(joined[y0 : y1 - s, cols] - pa[y0 + s : y1, cols]).max() <= 1
+        assert np.abs(joined[y1 - s : y1, cols] - pb[y0 : y0 + s, cols]).max() <= 1
     assert np.array_equal(joined[: VISUAL.y0], pb[: VISUAL.y0])
     assert np.array_equal(joined[VISUAL.y1 :], pb[VISUAL.y1 :])
     # with blur the picture is smeared along the motion, not across it
@@ -218,7 +248,7 @@ def test_total_frames_unchanged_by_transitions(built: Any, kind: str) -> None:
 def test_text_fades_from_previous_shot_only_through_a_join(built: Any, kind: str) -> None:
     _, spans, (a, b) = built(kind)
     assert (b.lead is not None) == (kind != "cut")
-    t = spans[1].start + b.spec.text_fade_s / 2
+    t = spans[1].start + b.spec.text_fade_s / 4  # the old text is fading out
     text = np.load(b.baked.texts[0], allow_pickle=False)[..., 3] > 0
     lead = np.load(a.baked.texts[-1], allow_pickle=False)[..., 3] > 0
     only_lead = lead & ~text

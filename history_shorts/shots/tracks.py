@@ -27,13 +27,13 @@ from typing import cast
 
 from history_shorts.characters.walk import TURN_AT, turn_scale_x, walk_offset, walk_steps
 from history_shorts.config import AnimationSpec
-from history_shorts.layout import REGIONS
+from history_shorts.layout import PICTURE_WINDOW
 from history_shorts.shots.easing import Ease, ease
 from history_shorts.shots.model import CAMERA, CAMERA_HOME, ActorSpec, CameraView, Transform
 from history_shorts.shots.timeline import AbsMove, ShotSpan
 
 Point = tuple[float, float]
-_VISUAL = REGIONS["visual"]
+_VISUAL = PICTURE_WINDOW  # the picture window: match fill sizing and the screen centre
 _SCREEN_CENTRE: Point = ((_VISUAL.x0 + _VISUAL.x1) / 2, (_VISUAL.y0 + _VISUAL.y1) / 2)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 
 from history_shorts.compose import DrawContext, SlideContext, render_slide
 from history_shorts.config import load_script
-from history_shorts.layout import CANVAS_H, CANVAS_W, REGIONS
+from history_shorts.layout import CANVAS_H, CANVAS_W, PICTURE_WINDOW, REGIONS
 from history_shorts.primitives import FloatImage
 from history_shorts.scene import draw_layers
 from history_shorts.scene.templates import expand
@@ -27,7 +28,7 @@ FPS = 10
 DURATIONS = [1.5, 1.0]
 RIVER = {"type": "river", "y": 900, "height": 120}
 ART = {"type": "artwork", "name": "turtle", "x": 600, "y": 1000, "scale": 0.5, "id": "turtle"}
-VISUAL = REGIONS["visual"]
+VISUAL = PICTURE_WINDOW  # where the picture shows and joins
 
 
 def _move(actor: str, **kw: Any) -> dict[str, Any]:
@@ -157,7 +158,49 @@ def test_text_changes_only_at_slide_start(
     d_mid = np.abs(mid[region].astype(int) - a[region].astype(int)).sum()
     d_after = np.abs(after[region].astype(int) - a[region].astype(int)).sum()
     assert 0 < d_mid < d_after  # cross-fading
+    quarter = _rgb(frames.frame(second + fade / 4))
+    q_old = np.abs(quarter[region].astype(int) - a[region].astype(int)).sum()
+    q_new = np.abs(quarter[region].astype(int) - after[region].astype(int)).sum()
+    assert q_old < q_new  # a quarter in: only the old text shows, fading out
     assert np.array_equal(after, _rgb(frames.frame(span.end - 0.01)))
+
+
+def test_text_fade_is_sequential(tmp_script: ScriptFactory, theme: Any, tmp_path: Path) -> None:
+    """At the middle of ``text_fade_s`` neither title shows: the old one has faded out and
+    the new one starts fading in (never two different titles overlapping)."""
+    _, span, baked = _setup(tmp_script, theme, tmp_path / "bake", [])
+    frames = ShotFrames(baked, span, theme)
+    second, fade = span.slide_starts[1], theme.animation.text_fade_s
+    no_text = replace(baked, texts=(_blank(tmp_path),) * len(baked.texts))
+    blank = _rgb(ShotFrames(no_text, span, theme).frame(second + fade / 2))
+    mid = _rgb(frames.frame(second + fade / 2))
+    text = REGIONS["title"]
+    region = (slice(text.y0, text.y1), slice(text.x0, text.x1))
+    assert np.abs(mid[region].astype(int) - blank[region].astype(int)).max() <= 1
+
+
+def _blank(root: Path) -> Path:
+    path = root / "blank_text.npy"
+    np.save(path, np.zeros((CANVAS_H, CANVAS_W, 4), dtype=np.uint8), allow_pickle=False)
+    return path
+
+
+def test_camera_never_moves_pixels_outside_the_picture_window(
+    tmp_script: ScriptFactory, theme: Any, tmp_path: Path
+) -> None:
+    """A zoomed camera changes only the picture window (inside the gold frame's inner rule,
+    the visual region's rows); full-width layers never spill past the rules."""
+    shot = {"scene": {"layers": [dict(RIVER, id="river"), dict(ART)]}}
+    zoom = [_move("camera", to={"scale": 1.75, "y": 980})]
+    _, span, baked = _setup(tmp_script, theme, tmp_path / "bake", zoom, shot=shot)
+    frames = ShotFrames(baked, span, theme)
+    rest, zoomed = _rgb(frames.frame(0.1)), _rgb(frames.frame(1.4))
+    win = PICTURE_WINDOW
+    outside = np.ones((CANVAS_H, CANVAS_W), dtype=bool)
+    outside[int(win.y0) : int(win.y1), math.ceil(win.x0) : int(win.x1)] = False
+    assert np.array_equal(rest[outside], zoomed[outside])
+    inside = (slice(int(win.y0), int(win.y1)), slice(math.ceil(win.x0), int(win.x1)))
+    assert not np.array_equal(rest[inside], zoomed[inside])
 
 
 def test_frame_is_deterministic(tmp_script: ScriptFactory, theme: Any, tmp_path: Path) -> None:

@@ -415,6 +415,22 @@ def test_preview_ignores_video_flags_with_a_warning(
         assert f"WARN {flag} has no effect with --preview" in text
 
 
+def test_preview_says_audio_only_times_the_contact_sheets(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With --preview, --audio still fits the durations a 2.6 contact sheet is cut to; the
+    warning says so instead of claiming it has no effect."""
+    import argparse
+
+    from history_shorts.cli import _warn_ignored_flags
+
+    flags = {"music": None, "music_volume": None, "sfx_volume": None, "keep_temp": False}
+    _warn_ignored_flags(argparse.Namespace(preview=True, jobs=None, audio="a.json", **flags))
+    text = capsys.readouterr().out
+    assert "--audio has no effect" not in text
+    assert "WARN --audio with --preview only times the shot contact sheets" in text
+
+
 def test_report_goes_next_to_output_for_unicode_paths(
     tmp_path: Path,
     tmp_script: ScriptFactory,

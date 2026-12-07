@@ -206,12 +206,16 @@ def _warn_ignored_flags(args: argparse.Namespace) -> None:
                 ("--sfx-volume", args.sfx_volume),
                 ("--keep-temp", args.keep_temp),
                 ("--jobs", args.jobs),
-                ("--audio", args.audio),
             )
             if value is not None and value is not False
         ]
         for flag in given:
             print(f"WARN {flag} has no effect with --preview")
+        if args.audio is not None:  # the voices fit the durations a contact sheet is cut to
+            print(
+                "WARN --audio with --preview only times the shot contact sheets (schema 2.6); "
+                "no voice is mixed"
+            )
 
 
 def _warn_stale_slides(directory: Path, slide_count: int) -> None:

@@ -544,6 +544,17 @@
             "y": 868,
             "scale": 0.8
           }
+        },
+        {
+          "actor": "claw",
+          "at": 4.75,
+          "for": 1.0,
+          "ease": "in_out",
+          "to": {
+            "x": 735,
+            "y": 540,
+            "scale": 1.0
+          }
         }
       ]
     },
@@ -977,30 +988,6 @@
       "source": 2,
       "shot": "foundry",
       "moves": [
-        {
-          "actor": "temple",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
-        {
-          "actor": "site",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
-        {
-          "actor": "trench",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
         {
           "actor": "camera",
           "at": 0.3,
@@ -1443,38 +1430,6 @@
       ],
       "shot": "ending",
       "moves": [
-        {
-          "actor": "ground",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
-        {
-          "actor": "plinth",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
-        {
-          "actor": "treasure",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
-        {
-          "actor": "bow",
-          "at": 0,
-          "for": 0,
-          "to": {
-            "opacity": 1
-          }
-        },
         {
           "actor": "camera",
           "at": 0.0,
