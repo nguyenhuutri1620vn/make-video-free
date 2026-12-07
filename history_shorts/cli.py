@@ -464,9 +464,10 @@ def _encode_shots(
 
 
 def _preview_shots(
-    script: Script, theme: Theme, plan: AudioPlan | None, out: Path, began: float
+    script: Script, theme: Theme, plan: AudioPlan | None, out: Path, validated: float
 ) -> int:
-    """``--preview`` of a 2.6 script: one contact sheet per shot, no slide PNGs."""
+    """``--preview`` of a 2.6 script: one contact sheet per shot, no slide PNGs. The printed
+    time counts from ``validated`` (the script checked), as the slide preview's does."""
     from history_shorts.shots.encode import bake_spans
     from history_shorts.shots.preview import contact_sheets
     from history_shorts.video import TEMP_PREFIX, drop_temp
@@ -485,7 +486,7 @@ def _preview_shots(
     finally:
         drop_temp(work, False)
     noun = "contact sheet" if len(sheets) == 1 else "contact sheets"
-    elapsed = time.perf_counter() - began
+    elapsed = time.perf_counter() - validated
     print(f"Rendered {len(sheets)} shot {noun} to {sheets[0].parent} in {elapsed:.1f} s")
     _print_sources(script)
     return EXIT_OK
