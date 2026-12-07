@@ -261,6 +261,71 @@ With `"schema_version": "2.5"` a scene may hold your own picture files (the rend
 
 Every path (`file` and each `planes` file) is relative to the script folder. A photo needs a `credit` (at most 80 characters, optional for an illustration), sits in a gold frame by default with its credit under the frame, and gets no sheen; an illustration fills the scene, is always captioned "Ảnh minh hoạ" (followed by " · credit" when it has one) and cannot be on a `claim` slide. Living slides move `planes` by depth. New: motions `continue`, `push_in`; transitions `zoomthrough`, `depthfade`; particles `mist`, `smoke`, `rain`, `light_rays` (or an array of two). Details: spec A.8.
 
+### Animated shots (v2.6, M14)
+
+With `"schema_version": "2.6"` a script may declare `shots`: one scene that several slides share, with actors (a layer or character carrying an `id`, or a part of an artwork file) and a camera that move on a timeline. Slides name their shot with `"shot"` and list `moves` timed from the slide's own start, so the motion follows the fitted voice. A slide without `shot` is its own one-slide shot, built from its `scene` as before. Spec: `docs/raw_requirement.md` Appendix A.9. 2.0-2.5 scripts render exactly as before.
+
+```json
+{
+  "schema_version": "2.6",
+  "title": "Ví dụ cảnh quay",
+  "sources": ["[CẦN BỔ SUNG NGUỒN]"],
+  "shots": {
+    "pond": {
+      "scene": {
+        "layers": [
+          {"type": "river", "y": 900, "height": 120},
+          {"type": "artwork", "name": "turtle", "x": 600, "y": 1000, "scale": 0.5, "id": "turtle"}
+        ]
+      },
+      "camera": {"zoom": 1.0}
+    },
+    "bank": {
+      "scene": {
+        "layers": [
+          {"type": "river", "y": 900, "height": 120},
+          {"type": "artwork", "name": "turtle", "x": 400, "y": 800, "scale": 0.5, "id": "kame"}
+        ]
+      },
+      "transition": {"kind": "match", "from": "turtle", "to": "kame"}
+    }
+  },
+  "slides": [
+    {
+      "title": "Ví dụ cảnh quay",
+      "subtitle": "Nhân vật di chuyển",
+      "shot": "pond",
+      "duration": 3,
+      "moves": [
+        {"actor": "turtle", "at": 0.2, "for": 1.2, "ease": "back", "to": {"x": 450}},
+        {"actor": "camera", "at": 1.0, "for": 1.5, "to": {"scale": 1.3}}
+      ]
+    },
+    {"title": "Cùng một cảnh", "shot": "pond", "duration": 2},
+    {"title": "Cảnh tiếp theo", "shot": "bank", "duration": 2},
+    {
+      "title": "Slide không thuộc cảnh quay",
+      "transition": "dissolve",
+      "duration": 2,
+      "scene": {"layers": [{"type": "river", "y": 900, "height": 120}]}
+    }
+  ]
+}
+```
+
+How to use it:
+
+```bash
+python -m history_shorts validate --script path/to/script.json
+python -m history_shorts render   --script path/to/script.json --preview   # <out dir>/shots/<shot id>.png
+python -m history_shorts render   --script path/to/script.json --jobs 4
+```
+
+- `--preview` writes one contact sheet per shot to `<out dir>/shots/<shot id>.png`: a small frame at every slide start and every move end, each labelled with its time. They show the video's own frames (joins and tones included). No slide PNGs are written for a 2.6 script.
+- A move is `{ "actor", "at", "for", "ease", "to": {x, y, rotate, scale, opacity, mirror}, "param", "path": "line|arc", "bend" }`, or `{ "actor", "action" }` or `{ "actor", "walk_to": [x, y], "for" }` for a character, or `{ "actor": "camera", "follow": "<actor id>" }`. A part of an artwork file is addressed as `"<layer id>.<part id>"`. Camera `x` and `y` set the centre of the view and `scale` the zoom.
+- Shot transitions are `cut`, `dissolve`, `{"kind": "match", "from": "<actor in the previous shot>", "to": "<actor in this shot>"}` and `{"kind": "follow", "direction": "left|right|up|down"}`. A transition overlaps the end of one shot and the start of the next; it never adds time.
+- The render report gains a `shots` list with each shot's id, start, end, slides and transition. Tuning lives in the theme's optional `animation` block (spec A.9.2).
+
 ### Sources workflow
 
 Every example lists `sources` and marks each factual slide with `"claim": true` and a `source` index. `validate` warns about a missing `sources` list and about a claim without a `source`; `render` prints a numbered `Sources:` block, ready to paste into a caption (a typed source reads `[2] (journal) ...`), and stores the same list in the report. Folk-record claims are worded as such ("theo thần tích", "theo truyền thuyết"). Never invent a fact, date, name or quote: where a citation is still needed, write a placeholder such as `[CẦN NGUỒN] ...` in `sources` and the owner supplies the document.
@@ -414,3 +479,11 @@ Owner decisions recorded in the spec (v2.0.1), one line each:
 - `hai_ba_trung` split (2026-11-13): `loss` and `legacy` were each cut in two at a sentence break (new slides `loss_symbol`, a large drum, and `legacy_story`, the bamboo village) because the VoiceStudio voice read them in 14.6 s and 18.3 s, over the 14 s limit. The narration words are unchanged, only divided; each new slide keeps the source of the slide it came from.
 - Example `vuong_trieu_nu` (2026-11-12): the owner's 60 s storyboard adapted to what v2.0/v2.1 can draw. Photos, the Đông Hồ painting, Ban Chiêu and Han figures, maps, counters, split screen and word-by-word text are dropped (C-06; split screen not built). Pans, tones, transitions and text fade-in come from M8. Each shot is one slide without a fixed `duration`, so timing follows the voice (A.1.6) or FR-83 until the voice exists; every slide has its own scene: `group`/`landscape` variants or explicit `layers` (close-up queen, row of generals, empty Han boats, ringed gold disc with birds as a bronze-drum nod, lotus pond), so no slide is text only.
 - Example `sach_it_ke` (2026-11-14): the owner's 50 s "sách giáo khoa ít kể" storyboard, 17 slides at schema 2.2. Photos, the Đông Hồ painting, the torn-page effect, the counting number and the five-icon grid are drawn with existing layers instead (scroll, leader, regalia, banners, line of five generals, map). The opening was rewritten with the owner (2026-11-14) into one line ending on "do phụ nữ cầm quyền!", with a 400 ms pause before it and `gain_db` 4 on that voice. Four claims still carry `[CẦN BỔ SUNG NGUỒN]` placeholders. Rendered with music volume 0.1 and `--sfx-volume 0.2`.
+- Animated shots (v2.6, M14, spec A.9): all 2.6 slides go through one per-frame Cairo compositor (`history_shorts/shots/`); 2.0-2.5 scripts keep the slide pipeline, byte for byte. Frames are piped to FFmpeg in fixed 4 s segments that join by stream copy; the segment size and encoder thread count never depend on `--jobs`, so the output is the same for any worker count (ruling R18).
+- Living motion stays in shots: `living`, `particles` and `auto_sfx` are shot fields with the 2.5 meaning, and parallax comes from each layer's depth group moving with the camera scaled by that depth's factor.
+- Artwork parts are actors: a part of an artwork file is addressed as `<layer id>.<part id>` and moves on its own; a layer or character moves by its `id`. Image layers are not supported inside declared shots yet (R7), and a character in a formation or a boat crew cannot be moved alone (R21), since its group places it.
+- Transitions overlap, never add time (as A.2.3): a transition eats the tail of the outgoing shot and the head of the next, so every slide start, voice offset and the total length stay as voice fitting set them.
+- `match` makes its own camera (R16): the outgoing shot pushes in on the `from` actor over the overlap and holds it; the entering shot opens on the `to` actor, holds it until the cross-fade ends, then pulls back to its own camera. The pictures cross-fade while both actors fill the view (`match_fade_from`..`match_fade_to` of the overlap, 0.3..0.7). Both actors must exist, and be on screen at the join.
+- Move timing: `at` is relative to the slide start, and a move may run on into later slides of its shot. A move ending after its shot ends is clamped to the shot end with a render warning, because durations are final only after voice fitting. Two moves of one actor on the same property that overlap in time, even across slides, are an error (R6).
+- Camera moves use the ordinary `to` keys: `x` and `y` are the centre of the view and `scale` is the zoom (R9), so there is no separate camera vocabulary.
+- `text_in` has no effect inside a shot (R13): the title and subtitle change at slide starts with a short cross-fade (`animation.text_fade_s`), and chrome never changes during a transition.

@@ -658,6 +658,7 @@ history-shorts/
 | M4 — Scenes & templates    | `scene/*`, `group` and `landscape` templates, both example scripts, `--preview`.              | AC-03, AC-04, AC-05, AC-10 |
 | M5 — Video                 | `ffmpeg`, `video`, music, report, E2E tests.                                                  | AC-01, AC-02, AC-13, AC-14 |
 | M6 — Polish                | `--jobs`, `zoom_in` motion, caching, README, final QA.                                        | All AC                  |
+| M14 — Animated shots       | Schema 2.6: `shots`, actors, moves, camera, shot transitions, per-frame compositor, contact-sheet preview (Appendix A.9). | AC-57…AC-64             |
 
 Every milestone ends with green tests and a CHANGELOG entry. Visual milestones (M2–M4) end with preview PNGs shown to the owner.
 
@@ -1097,6 +1098,122 @@ AC-40…AC-50 are taken by A.6 and A.7, so M13 starts at AC-51.
 | AC-54 | Living slides move image planes by depth; a first frame matches the still; a single image is one `mid` plane; a framed photo stays inside the chrome's inner frame under every motion; the sheen skips photos. | `tests/test_living_image.py`, `tests/test_image_layer.py`, `tests/test_image_config.py` |
 | AC-55 | `continue` and `push_in`: resolved motions, chained easing meets at equal speed, validation rules, `push_in` holds the focus point. | `tests/test_motion_continue.py` |
 | AC-56 | `zoomthrough` and `depthfade` (xfade names, automatic centred whoosh, staggered planes, warning on still), and the four new particles with pairs and their colours. | `tests/test_transitions_m13.py`, `tests/test_particles_m13.py`, `tests/test_config_theme.py` |
+
+---
+
+**A.9 Animated shots (M14, schema 2.6).** Owner-approved 2026-12-06 ("gộp thành shot"; design: `docs/superpowers/specs/2026-12-06-shot-animation-design.md`). New fields need `schema_version` `"2.6"`; a 2.0–2.5 script renders exactly as before (command tests and snapshots). Every 2.6 slide goes through one per-frame Cairo compositor (`history_shorts/shots/`). The renderer runs no model and fetches nothing (C-01, C-02). Field names, limits and defaults below are as built; where the design document differs, this appendix wins.
+
+#### A.9.1 Script fields
+
+A top-level `shots` object maps a shot id (`^[a-z0-9][a-z0-9_-]{0,31}$`) to a shot. A slide names its shot with `shot`; consecutive slides with the same `shot` form that shot, and a shot id may not reappear after another shot. A 2.6 slide without `shot` is its own one-slide shot named `_<slide id>`, built from its `scene` (own `living`, `motion`, `transition`, `particles`, `auto_sfx`); its `transition` may be `cut` or `dissolve` only (anything else warns and becomes `dissolve`). `shots` and `shot`/`moves` under an older `schema_version` are errors naming the version.
+
+| Shot field | Required | Notes |
+|------------|----------|-------|
+| `scene` | yes | A layer scene or a template scene, as on a slide. A layer may carry `id` (`^[a-z0-9_]{1,32}$`), making it an actor. A character with a `CharacterSpec.id` (in a characters layer `items`, a boat's `crew`, or a template's `characters` or boat `crew`) is a character actor. Ids are unique in a shot; `camera` is reserved. An `id` on an `image` layer is an error. |
+| `actors` | no | Extra layer actors that are not in the scene, each `{ "id", "layer": {…}, "x", "y", "rotate", "scale", "opacity", "mirror", "depth" }`; they are appended to the scene's layers. Needs a layer scene (not a template). Image layers are rejected. Defaults come from the layer's own `x`, `y`, `scale`, `flip`; `depth` defaults to `mid`. |
+| `camera` | no | Start view `{ "zoom": 0.25–8 (default 1), "center": [x, y] }`, `center` inside the 1080×1920 canvas, default `[540, 720]` (the centre of the visual region, where zoom 1 shows the scene unchanged). |
+| `transition` | no | How the shot enters from the previous one: a name or `{ "kind", … }`; see A.9.4. Default `cut`. |
+| `living`, `particles`, `auto_sfx` | no | The same meaning as on a 2.5 slide (A.4, A.8.5): living motion, particle layers, automatic whooshes. Parallax comes from each depth group moving with the camera scaled by the depth's `living.zoom_factor`. |
+
+A slide in a shot must not carry `scene`, `living`, `motion` or `transition` (error: the shot holds them). Its `title`, `subtitle`, `tag`, `narration`, `duration`, `claim`/`source`, `tone`, `sfx` and `music_cut` stay per slide. `text_in` is accepted but has no effect inside a shot (A.9.3).
+
+A slide's `moves` (at most 64) are timed **from that slide's start**, so they follow the fitted voice. A move is exactly one of `to`, `action`, `walk_to`, `follow`:
+
+| Move field | Default | Notes |
+|------------|---------|-------|
+| `actor` | required | A layer or character actor id, a part actor `"<layer id>.<part id>"` of an `artwork` layer (the part must exist in that artwork file), or `camera`. |
+| `at` | 0 | Seconds after the slide start, 0–600. |
+| `for` | 0 | Duration in seconds, 0–600; 0 sets the value at `at`. |
+| `ease` | `in_out` | `linear`, `in`, `out`, `in_out`, `back` (overshoot), `anticipate`, `settle` (bounce); strengths come from theme `animation`. |
+| `to` | | Absolute targets: `x`, `y` (−10000…10000), `rotate` (degrees, ±3600), `scale` (> 0), `opacity` (0–1), `mirror` (1 or −1). A flip of `mirror` on a character is a turn (squash through the middle, mirror flips half-way). |
+| `param` | | `{ name: number }`, in `to` or beside it (not both for one name): animatable numeric fields of a layer actor's own settings (for example a pit's depth). A name that is a transform property, an unknown or non-numeric field, or any `param` on a part or character is an error. |
+| `path`, `bend` | `line`, 0 | `arc` bends the path sideways by `bend` (−1…1); `bend` on a `line` warns. |
+| `action` | | A character action: `rally`, `bow`, `kneel`, `sit`, `stand_up`, `raise_flag`, `look` (A.3, A.6). Characters only. |
+| `walk_to` | | `[x, y]` feet target of a character; `for` must be > 0. The feet glide with `in_out` easing and the figure bobs once per step. |
+| `follow` | | Camera only: an actor id; the camera centre eases onto the actor, then stays locked on it until the next camera move. |
+
+Camera moves use the ordinary `to` keys: `x` and `y` set the **centre** of the view (canvas coordinates) and `scale` sets the **zoom** (0.25–8). The camera has no `action` or `walk_to`.
+
+#### A.9.2 Theme block `animation` (optional; defaults shown)
+
+| Key | Default | Range | Meaning |
+|-----|---------|-------|---------|
+| `back_overshoot` | 0.12 | 0–0.5 | Peak overshoot of `ease: back`, as a fraction of the move. |
+| `anticipation` | 0.08 | 0–0.5 | Depth of the pull-back of `ease: anticipate`. |
+| `settle_bounce` | 0.04 | 0–0.3 | Amplitude of the ripple of `ease: settle`. |
+| `blur_speed_px` | 18 | 0–200 | On-screen speed (px per frame) above which an actor is motion-blurred. |
+| `blur_samples` | 5 | 1–16 | Sub-frame transforms averaged per frame; 1 turns blur off. |
+| `walk_bob` | 0.015 | 0–0.1 | Vertical bob of a walking figure, as a fraction of its height. |
+| `walk_step_s` | 0.45 | 0.1–2 | Seconds per step. |
+| `text_fade_s` | 0.25 | 0–3 | Cross-fade of the text at a slide start. |
+| `dissolve_s` | 0.5 | 0.05–3 | Overlap of a `dissolve`. |
+| `match_s` | 0.8 | 0.05–5 | Overlap of a `match`. |
+| `follow_s` | 0.45 | 0.05–5 | Overlap of a `follow`. |
+| `camera_ease` | `in_out` | ease names | Easing of the automatic cameras and of `follow` slides. |
+| `match_fill` | 0.9 | 0.1–1 | Share of the visual region that a matched actor's box fills. |
+| `match_fade_from`, `match_fade_to` | 0.3, 0.7 | 0–1, `to` > `from` | The part of the `match` overlap over which the two pictures cross-fade. |
+
+#### A.9.3 Rendering order
+
+Per frame, at time `t` (frame `i` shows `i / fps`): (1) the **picture**: background layers that no move touches are baked once per depth group; actors, loops and parametric layers are drawn in the still's layer order, each placed by the camera scaled by its depth's parallax factor and clipped to the visual region; (2) the **waves**, over the scene; (3) **sheen and grain**, fixed to the screen (`clip((img + sheen) * grain)`); (4) the **gold frame**; (5) the slide's **tone**; (6) the **chrome**; (7) the slide's **text**, last, so sheen and grain never touch it.
+
+- Motion blur: an actor whose on-screen speed exceeds `blur_speed_px` is drawn as the average of `blur_samples` sub-frame transforms centred on the frame time.
+- Text: the title, subtitle and tag change at slide starts with a cross-fade of `text_fade_s` between the previous slide's text and this one's (the first slide of a shot fades from the previous shot's last text). `text_in` is not supported inside shots: it is ignored.
+- Chrome (frame, scrolls, seal, tag pill, caption) is drawn once over the picture and never changes during a transition.
+- Characters: `action` moves run through the M10 timeline with shot-local times; on a `living` shot idle breathing is added; `walk_to` and turns are A.9.1.
+- Encoding: raw RGB24 frames are piped to FFmpeg (`list[str]`, no shell) in segments of 4 s (whole frames), each starting on a keyframe, joined by stream copy. Segment boundaries and the encoder thread count never depend on `--jobs`: the output is the same for any worker count. Voice, sfx and music reuse the existing audio code. Two renders of one script give identical frames.
+- `render --preview` writes `<out dir>/shots/<shot id>.png`, one contact sheet per shot (a labelled frame at every slide start and move end, from the same code as the video), and no slide PNGs. The render report gains `shots`: `[{id, start, end, slides (1-based), transition}]`.
+
+#### A.9.4 Transitions
+
+A shot's `transition` is `"cut"`, `"dissolve"`, `{ "kind": "match", "from", "to" }` or `{ "kind": "follow", "direction" }`. A transition never adds time (A.2.3): shot B starts at its fitted time and shot A runs on past that start by the overlap (`dissolve_s`, `match_s`, `follow_s`, shortened to fit the slides). The join is drawn inside the visual region only; everything outside it (waves, sheen, grain, frame, tone, chrome, text) belongs to shot B from its start.
+
+| Kind | Behaviour |
+|------|-----------|
+| `cut` | Shot B only. |
+| `dissolve` | A cross-fades into B over the whole overlap. |
+| `match` | `from` names an actor of the previous shot and `to` one of this shot (both required). The compositor adds its own camera (ruling R16): A pushes in on `from` (the actor's box fills `match_fill` of the visual region) over the overlap and holds it; B opens on `to`, holds it until `match_fade_to` of the overlap, then pulls back to its own camera by the end. The two pictures cross-fade between `match_fade_from` and `match_fade_to` of the overlap. |
+| `follow` | `direction` (`left`, `right`, `up`, `down`, required) is the way the picture moves: A slides out and B slides in, eased with `camera_ease` and motion-blurred. |
+
+`match` and `follow` on the first shot warn and are ignored. `from`/`to` on another kind and `direction` on a kind other than `follow` are errors.
+
+#### A.9.5 Validation
+
+| Case | Result |
+|------|--------|
+| `shot`, `moves` or `shots` under a `schema_version` older than 2.6 | Error naming the version. |
+| Unknown `shot`; a shot id reappearing after another shot; shot ids or actor ids not matching their patterns; duplicate actor id; the id `camera` | Error with the path. |
+| `scene`, `living`, `motion` or `transition` on a slide that names a `shot` | Error. |
+| An `id` on an `image` layer, or an `image` layer in `scene` or `actors` of a declared shot (ruling R7) | Error: image layers are not supported inside shots yet. Plain one-slide shots may still hold image layers. |
+| Unknown actor in a move; `action` or `walk_to` on a non-character or on the camera; `follow` on a non-camera or naming an unknown actor | Error. |
+| A part actor on a layer that is not an `artwork` layer, or a part the artwork file does not have | Error. |
+| `param` naming a transform property, an unknown or non-numeric field, or on a part or character | Error. |
+| A move with none or more than one of `to`/`action`/`walk_to`/`follow`; an empty `to`; `walk_to` with `for` 0 | Error. |
+| Two moves of one actor overlapping in time on the same property (`x`, `param.depth`, …), in one slide or across slides (ruling R6) | Error naming both start times. Pose moves (`action`, `walk_to`) are excluded across slides. |
+| A move ending after its shot ends | Warning at render time; the move is clamped to the shot end. |
+| Extra `actors` in a template scene | Error. |
+| A character in a formation or a boat crew moved by `walk_to`, `action` or `to` (ruling R21) | Error: its group places it. |
+| A moving character whose union box (walk path, bob, turns, scale, action poses) reaches the seal, a tag, title or subtitle, or another head (FR-48) | Error naming the actor. |
+| `match`: unknown `from` (previous shot) or `to` (this shot) actor, or an actor off screen at the join | Error. |
+| `bend` on a `line` path; a `no slide uses this shot` shot | Warning. |
+| `text_in` on a slide in a shot (ruling R13) | No effect; the cross-fade of A.9.3 applies. |
+
+`validate` runs the slide-to-shot rules and the part check; the timeline rules (overlap across slides, clamping, `match` actors on screen, formation actors, FR-48) need the fitted durations and run when `render` builds the timeline, including `--preview`. Errors stop the render with exit 3.
+
+#### A.9.6 Acceptance (M14)
+
+M13 ends at AC-56, so M14 starts at AC-57.
+
+| ID | Criterion | Tests |
+|----|-----------|-------|
+| AC-57 | Schema 2.6 gate and contract: slide defaults, 2.0–2.5 scripts parse unchanged, the README example validates. | `tests/test_v26_contract.py` |
+| AC-58 | Shot, actor, camera, transition and move parsing and the slide-to-shot validation rules of A.9.5. | `tests/test_shots_parse.py`, `tests/test_config_script.py` |
+| AC-59 | Pure tracks: easing endpoints exact and `back` overshoot within the theme bound, arc paths through their endpoints, camera `to` and `follow`, walk and turn. | `tests/test_shots_easing.py`, `tests/test_shots_tracks.py`, `tests/test_walk.py` |
+| AC-60 | Timeline: moves relative to the slide, runs into later slides, clamp warning, cross-slide overlap error, transitions overlap and never add time. | `tests/test_shots_timeline.py` |
+| AC-61 | Baking and compositing: the rendering order of A.9.3, motion blur rule, text cross-fade, visual-region clipping, deterministic frames. | `tests/test_shots_bake.py`, `tests/test_shots_composite.py` |
+| AC-62 | Transitions: `cut`, `dissolve`, `match` (push-in, hold, pull-back) and `follow`; chrome pixels unchanged across a join; `match` errors. | `tests/test_shots_transitions.py` |
+| AC-63 | Character actors: walk, turn, actions, formation and crew rejection, FR-48 over the shot. | `tests/test_shots_characters.py` |
+| AC-64 | Encoding: fixed 4 s segments, output identical for any `--jobs`, atomic output; `render` routing, `--preview` contact sheets and the report `shots` list. | `tests/test_shots_encode.py`, `tests/test_e2e_shots.py`, `tests/test_cli_render.py` |
 
 ---
 

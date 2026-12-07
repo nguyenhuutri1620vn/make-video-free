@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -39,3 +40,20 @@ def test_v25_scripts_parse_unchanged(path: Path) -> None:
     assert script.shots == {}
     for slide in script.slides:
         assert dataclasses.replace(slide, shot="", moves=()) == slide
+
+
+def test_readme_shot_example_validates(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The first JSON block under README "Animated shots" is a valid 2.6 script."""
+    from history_shorts.cli import main
+
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    heading = re.search(r"^#+ Animated shots\b.*$", readme, re.MULTILINE)
+    assert heading is not None, 'README has no "Animated shots" heading'
+    block = re.search(r"```json\n(.*?)\n```", readme[heading.end() :], re.DOTALL)
+    assert block is not None, "no JSON example under the heading"
+    path = tmp_path / "script.json"
+    path.write_text(block.group(1), encoding="utf-8")  # only bundled artwork: no relative files
+    code = main(["validate", "--script", str(path)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "ERROR" not in out
