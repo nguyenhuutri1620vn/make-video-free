@@ -1,0 +1,13 @@
+{
+ "artwork": "1",
+ "title": "Móng rùa vàng",
+ "description": "The golden claw of the legend in its halo, alone, the same shape as the claw over the turtle layer. The origin is the middle of the halo. Original artwork for animated shots (M14 pilot).",
+ "plane": "mid",
+ "parts": [
+  {"id": "halo", "ellipse": [0, 0, 70, 70],
+   "fill": {"stops": [["gold_lt", 0.5, 0.0], ["gold_lt", 0.0, 1.0]], "radial": [0.0, 0.0, 70.0]}},
+  {"id": "claw", "d": "M -12 -26 C -14 0 -4 22 22 30 C 8 12 10 -8 12 -26 Z",
+   "fill": {"gradient": ["gold_lt", "gold"], "dir": "v"},
+   "stroke": {"color": "gold_dk", "width": 1.2}}
+ ]
+}

@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.3",
+  "schema_version": "2.6",
   "title": "Nỏ thần Cổ Loa có bằng chứng dưới lòng đất",
   "sources": [
     "Mũi tên đồng Cổ Loa: Từ huyền thoại đến lịch sử, báo Nhân Dân — nhandan.vn/mui-ten-dong-co-loa-tu-huyen-thoai-den-lich-su-post504549.html (tháng 6/1959, Cầu Vực, hố ~1 m × 1 m sâu ~1,2 m, 93 kg, gần một vạn mũi tên; khuôn ba mang; xưởng đúc) [CẦN KIỂM TRA: VnExpress ghi gần 110 kg]",
@@ -8,22 +8,8 @@
     "Co Loa arrowhead mould collection recognised as national treasure, VietnamPlus — en.vietnamplus.vn/co-loa-arrowhead-mould-collection-recognised-as-national-treasure/194341.vnp [CẦN KIỂM TRA: số và năm quyết định công nhận]",
     "Truyền thuyết An Dương Vương (Rùa vàng, nỏ thần, Mị Châu – Trọng Thủy), Lĩnh Nam chích quái [CẦN KIỂM TRA: bản dịch, trang]"
   ],
-  "slides": [
-    {
-      "id": "hook",
-      "title": "NỎ THẦN…",
-      "subtitle": "có bằng chứng dưới lòng đất",
-      "narration": "Truyền thuyết nỏ thần mà ai cũng nghĩ là cổ tích… [pause 250ms] hóa ra có bằng chứng nằm ngay dưới lòng đất.",
-      "tone": "warm",
-      "sfx": [
-        {
-          "sound": "drum",
-          "at": 0.0,
-          "gain_db": -6
-        }
-      ],
-      "text_in": "fade",
-      "auto_sfx": false,
+  "shots": {
+    "hook": {
       "scene": {
         "layers": [
           {
@@ -31,37 +17,31 @@
             "name": "dig_site_buried",
             "x": 540,
             "y": 640,
-            "scale": 1.1
+            "scale": 1.1,
+            "id": "site",
+            "plane": "near"
           }
         ]
-      }
+      },
+      "auto_sfx": false
     },
-    {
-      "id": "rua-vang",
-      "title": "Rùa vàng\ntrao móng thần",
-      "subtitle": "Thế kỷ 3 TCN · theo truyền thuyết",
-      "narration": "Theo truyền thuyết, thế kỷ thứ ba trước Công nguyên, rùa vàng trao cho An Dương Vương một chiếc móng làm lẫy nỏ.",
-      "claim": true,
-      "source": 4,
-      "transition": "dissolve",
-      "tone": "warm",
-      "living": true,
-      "particles": "petals",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "legend": {
       "scene": {
         "layers": [
           {
-            "type": "artwork",
-            "name": "turtle",
+            "type": "turtle",
             "x": 380,
             "y": 1020,
             "scale": 1.2,
-            "flip": 1
+            "facing": 1,
+            "claw": false,
+            "id": "turtle",
+            "plane": "near"
           },
           {
             "type": "characters",
             "baseline": 1100,
+            "plane": "near",
             "items": [
               {
                 "role": "leader",
@@ -73,148 +53,216 @@
                 "id": "vua"
               }
             ]
+          },
+          {
+            "type": "artwork",
+            "name": "golden_claw",
+            "x": 404.0,
+            "y": 660.0,
+            "scale": 1.2,
+            "id": "claw",
+            "plane": "near"
           }
         ]
       },
-      "actions": [
-        {
-          "who": "vua",
-          "do": "bow",
-          "at": 1.0
-        }
-      ]
+      "transition": "dissolve",
+      "living": true,
+      "particles": "petals",
+      "auto_sfx": false
     },
-    {
-      "id": "no-ban",
-      "title": "Nỏ bắn ra…",
-      "subtitle": "nghe như thần thoại?",
-      "narration": "Nỏ bắn ra, giặc chết hàng loạt. Nghe như thần thoại, đúng không?",
-      "claim": true,
-      "source": 4,
-      "transition": "fade",
-      "tone": "warm",
-      "sfx": [
+    "volley": {
+      "scene": {
+        "layers": [
+          {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 595.0,
+            "y": 160,
+            "scale": 1.2,
+            "id": "fall",
+            "plane": "near"
+          },
+          {
+            "type": "crossbow",
+            "x": 540,
+            "y": 1150,
+            "scale": 1.6,
+            "mode": "claw",
+            "id": "bow",
+            "plane": "near"
+          },
+          {
+            "type": "artwork",
+            "name": "golden_claw",
+            "x": 543,
+            "y": 1001.2,
+            "scale": 1.0,
+            "id": "claw",
+            "plane": "near"
+          }
+        ]
+      },
+      "actors": [
         {
-          "sound": "whoosh",
-          "at": 0.2,
-          "gain_db": -10
+          "id": "arrow1",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 523.2242128958776,
+            "y": 645.1288728233487,
+            "scale": 1.2
+          },
+          "rotate": -34,
+          "opacity": 0,
+          "depth": "near"
+        },
+        {
+          "id": "arrow2",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 528.7618021975227,
+            "y": 642.1844843629964,
+            "scale": 1.2
+          },
+          "rotate": -22,
+          "opacity": 0,
+          "depth": "near"
+        },
+        {
+          "id": "arrow3",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 534.2757301387037,
+            "y": 640.55118449657,
+            "scale": 1.2
+          },
+          "rotate": -11,
+          "opacity": 0,
+          "depth": "near"
+        },
+        {
+          "id": "arrow4",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 540.0,
+            "y": 640.0,
+            "scale": 1.2
+          },
+          "rotate": 0,
+          "opacity": 0,
+          "depth": "near"
+        },
+        {
+          "id": "arrow5",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 545.7242698612963,
+            "y": 640.55118449657,
+            "scale": 1.2
+          },
+          "rotate": 11,
+          "opacity": 0,
+          "depth": "near"
+        },
+        {
+          "id": "arrow6",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 551.2381978024773,
+            "y": 642.1844843629964,
+            "scale": 1.2
+          },
+          "rotate": 22,
+          "opacity": 0,
+          "depth": "near"
+        },
+        {
+          "id": "arrow7",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 556.7757871041224,
+            "y": 645.1288728233487,
+            "scale": 1.2
+          },
+          "rotate": 34,
+          "opacity": 0,
+          "depth": "near"
         }
       ],
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
-          {
-            "type": "artwork",
-            "name": "crossbow_volley",
-            "x": 280,
-            "y": 1110,
-            "scale": 1.3
-          }
-        ]
-      }
+      "transition": {
+        "kind": "match",
+        "from": "claw",
+        "to": "claw"
+      },
+      "auto_sfx": false
     },
-    {
-      "id": "cau-vuc",
-      "title": "6/1959 · Cầu Vực",
-      "subtitle": "hố ~1 m × 1 m, sâu ~1,2 m",
-      "narration": "Cho đến tháng Sáu năm 1959. Công nhân đắp đường qua khu Cổ Loa, tới chỗ gọi là Cầu Vực, thì cuốc trúng một cái hố gần vuông, mỗi cạnh chừng một mét, sâu hơn một mét.",
-      "claim": true,
-      "source": 0,
-      "transition": "fadeblack",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "pit": {
       "scene": {
         "layers": [
           {
-            "type": "artwork",
-            "name": "dig_site_pit",
+            "type": "dig_site",
             "x": 540,
             "y": 640,
-            "scale": 1.1
+            "scale": 1.1,
+            "mode": "pit",
+            "id": "dig",
+            "plane": "near"
           }
         ]
-      }
+      },
+      "actors": [
+        {
+          "id": "drop",
+          "layer": {
+            "type": "artwork",
+            "name": "arrow",
+            "x": 595.0,
+            "y": 150,
+            "scale": 1.2
+          },
+          "rotate": 180,
+          "depth": "near"
+        }
+      ],
+      "transition": {
+        "kind": "follow",
+        "direction": "up"
+      },
+      "auto_sfx": false
     },
-    {
-      "id": "kho-ten",
-      "title": "93 KG\nMŨI TÊN ĐỒNG",
-      "subtitle": "gần 10.000 chiếc",
-      "narration": "Bên trong là chín mươi ba ký mũi tên đồng, ước tính gần một vạn chiếc.",
-      "claim": true,
-      "source": 0,
-      "transition": "dissolve",
-      "tone": "warm",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "types": {
       "scene": {
         "layers": [
           {
-            "type": "artwork",
-            "name": "dig_site_hoard",
-            "x": 540,
-            "y": 640,
-            "scale": 1.1
-          }
-        ]
-      }
-    },
-    {
-      "id": "ba-canh",
-      "title": "Ba cạnh · chuôi dài",
-      "subtitle": "“mũi tên Cổ Loa”",
-      "narration": "Hầu hết là loại ba cạnh sắc, chuôi dài, sau này gọi luôn là mũi tên Cổ Loa.",
-      "claim": true,
-      "source": 0,
-      "transition": "fade",
-      "tone": "warm",
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
-          {
-            "type": "artwork",
-            "name": "arrowheads_single",
+            "type": "arrowheads",
             "x": 540,
             "y": 1060,
-            "scale": 2.3
-          }
-        ]
-      }
-    },
-    {
-      "id": "mot-phan-tu",
-      "title": "1/4 đã mài\n3/4 còn vết đúc",
-      "subtitle": "trái: đã mài · ba chiếc phải: còn via",
-      "narration": "Điều lạ là chỉ khoảng một phần tư đã được mài giũa. Ba phần tư còn lại vẫn nguyên vết khuôn, như vừa đúc xong.",
-      "claim": true,
-      "source": 1,
-      "transition": "dissolve",
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
+            "scale": 2.3,
+            "arrangement": "single",
+            "id": "one",
+            "plane": "near"
+          },
           {
-            "type": "artwork",
-            "name": "arrowheads_quarter",
+            "type": "arrowheads",
             "x": 540,
             "y": 1080,
-            "scale": 1.75
+            "scale": 1.75,
+            "arrangement": "quarter",
+            "id": "four",
+            "plane": "near"
           }
         ]
-      }
+      },
+      "transition": "dissolve",
+      "auto_sfx": false
     },
-    {
-      "id": "chon-giau",
-      "title": "Kho tên bị chôn giấu",
-      "subtitle": "mới ra lò, chôn khi có biến",
-      "narration": "Nghĩa là đây là kho tên mới ra lò, bị chôn giấu khi có biến.",
-      "claim": true,
-      "source": 1,
-      "transition": "fadeblack",
-      "tone": "cold",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "hidden": {
       "scene": {
         "layers": [
           {
@@ -222,28 +270,23 @@
             "x": 840,
             "y": 400,
             "r": 70,
-            "rings": 1
+            "rings": 1,
+            "id": "moon"
           },
           {
             "type": "artwork",
             "name": "dig_site_covered",
             "x": 540,
             "y": 640,
-            "scale": 1.1
+            "scale": 1.1,
+            "plane": "near"
           }
         ]
-      }
+      },
+      "transition": "dissolve",
+      "auto_sfx": false
     },
-    {
-      "id": "den-thuong",
-      "title": "Đền Thượng\n2004–2007",
-      "subtitle": "khai quật trong thành Nội",
-      "narration": "Chưa hết. Từ năm 2004 đến 2007, khai quật ở Đền Thượng, ngay trong thành Nội,",
-      "claim": true,
-      "source": 2,
-      "transition": "fade",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "foundry": {
       "scene": {
         "layers": [
           {
@@ -251,53 +294,34 @@
             "x": 540,
             "y": 760,
             "scale": 1.0,
-            "incense": false
+            "incense": false,
+            "plane": "near",
+            "id": "temple"
           },
           {
             "type": "artwork",
             "name": "excavation_site",
             "x": 540,
             "y": 1090,
-            "scale": 1.0
-          }
-        ]
-      }
-    },
-    {
-      "id": "lo-duc",
-      "title": "Lò đúc · than tro\nkhuôn đá",
-      "narration": "các nhà khảo cổ tìm thấy dấu tích lò đúc, lớp than tro, và rất nhiều khuôn đá.",
-      "claim": true,
-      "source": [
-        0,
-        2
-      ],
-      "transition": "dissolve",
-      "tone": "warm",
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
+            "scale": 1.0,
+            "id": "site",
+            "plane": "near"
+          },
           {
             "type": "artwork",
             "name": "excavation_trench",
             "x": 540,
-            "y": 640,
-            "scale": 1.1
+            "y": 1160,
+            "scale": 1.1,
+            "id": "trench",
+            "plane": "near"
           }
         ]
-      }
+      },
+      "transition": "dissolve",
+      "auto_sfx": false
     },
-    {
-      "id": "khuon",
-      "title": "Khuôn ba mảnh",
-      "subtitle": "ruột khuôn = mũi tên Cầu Vực",
-      "narration": "Mỗi khuôn gồm ba mảnh ghép lại, ở giữa là hình mũi tên giống hệt kho Cầu Vực.",
-      "claim": true,
-      "source": 0,
-      "transition": "fade",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "mould": {
       "scene": {
         "layers": [
           {
@@ -305,32 +329,28 @@
             "name": "mould",
             "x": 430,
             "y": 1095,
-            "scale": 1.2
+            "scale": 1.2,
+            "id": "mould",
+            "plane": "near"
           },
           {
             "type": "artwork",
             "name": "arrowheads_single",
             "x": 880,
             "y": 1080,
-            "scale": 1.0
+            "scale": 1.0,
+            "id": "ref",
+            "plane": "near"
           }
         ]
-      }
+      },
+      "transition": {
+        "kind": "follow",
+        "direction": "up"
+      },
+      "auto_sfx": false
     },
-    {
-      "id": "xuong-duc",
-      "title": "Không có rùa thần.\nCó xưởng đúc.",
-      "narration": "Không có rùa thần nào cả. Nhưng có một xưởng đúc vũ khí ngay giữa kinh đô,",
-      "claim": true,
-      "source": [
-        0,
-        2
-      ],
-      "transition": "fadeblack",
-      "living": true,
-      "particles": "embers",
-      "text_in": "fade",
-      "auto_sfx": false,
+    "workshop": {
       "scene": {
         "layers": [
           {
@@ -351,7 +371,1015 @@
             "scale": 0.6
           }
         ]
-      }
+      },
+      "transition": "dissolve",
+      "living": true,
+      "particles": "embers",
+      "auto_sfx": false
+    },
+    "army": {
+      "scene": {
+        "layers": [
+          {
+            "type": "artwork",
+            "name": "crossbow_rack",
+            "x": 540,
+            "y": 880,
+            "scale": 0.8,
+            "id": "rack",
+            "plane": "near"
+          },
+          {
+            "type": "arrowheads",
+            "x": 540,
+            "y": 1110,
+            "scale": 0.85,
+            "arrangement": "heap",
+            "id": "heap",
+            "plane": "near"
+          }
+        ]
+      },
+      "transition": "dissolve",
+      "auto_sfx": false
+    },
+    "ending": {
+      "scene": {
+        "layers": [
+          {
+            "type": "ground",
+            "y": 1092,
+            "height": 52,
+            "id": "ground",
+            "plane": "near"
+          },
+          {
+            "type": "artwork",
+            "name": "plinth_plain",
+            "x": 540,
+            "y": 1095,
+            "scale": 1.6,
+            "id": "plinth",
+            "plane": "near"
+          },
+          {
+            "type": "artwork",
+            "name": "mould_plain",
+            "x": 540,
+            "y": 812,
+            "scale": 0.55,
+            "id": "treasure",
+            "plane": "near"
+          },
+          {
+            "type": "artwork",
+            "name": "crossbow_missing",
+            "x": 540,
+            "y": 1860,
+            "scale": 1.55,
+            "id": "bow",
+            "plane": "near"
+          }
+        ]
+      },
+      "transition": "dissolve",
+      "living": true,
+      "particles": "dust",
+      "auto_sfx": false
+    }
+  },
+  "slides": [
+    {
+      "id": "hook",
+      "title": "NỎ THẦN…",
+      "subtitle": "có bằng chứng dưới lòng đất",
+      "narration": "Truyền thuyết nỏ thần mà ai cũng nghĩ là cổ tích… [pause 250ms] hóa ra có bằng chứng nằm ngay dưới lòng đất.",
+      "tone": "warm",
+      "sfx": [
+        {
+          "sound": "drum",
+          "at": 0.0,
+          "gain_db": -6
+        }
+      ],
+      "shot": "hook",
+      "moves": [
+        {
+          "actor": "camera",
+          "at": 0.4,
+          "for": 4.5,
+          "ease": "in_out",
+          "to": {
+            "x": 578,
+            "y": 905,
+            "scale": 1.4
+          }
+        }
+      ]
+    },
+    {
+      "id": "rua-vang",
+      "title": "Rùa vàng\ntrao móng thần",
+      "subtitle": "Thế kỷ 3 TCN · theo truyền thuyết",
+      "narration": "Theo truyền thuyết, thế kỷ thứ ba trước Công nguyên, rùa vàng trao cho An Dương Vương một chiếc móng làm lẫy nỏ.",
+      "claim": true,
+      "source": 4,
+      "tone": "warm",
+      "shot": "legend",
+      "moves": [
+        {
+          "actor": "turtle",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "y": 1110,
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "claw",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "y": 750.0,
+            "opacity": 0,
+            "scale": 0.6
+          }
+        },
+        {
+          "actor": "turtle",
+          "at": 0.2,
+          "for": 1.8,
+          "ease": "out",
+          "to": {
+            "y": 1020,
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "claw",
+          "at": 1.3,
+          "for": 1.0,
+          "ease": "back",
+          "to": {
+            "y": 660.0,
+            "opacity": 1,
+            "scale": 1.2
+          }
+        },
+        {
+          "actor": "vua",
+          "action": "bow",
+          "at": 3.3
+        },
+        {
+          "actor": "claw",
+          "at": 2.7,
+          "for": 1.9,
+          "ease": "in_out",
+          "path": "arc",
+          "bend": -0.3,
+          "to": {
+            "x": 792,
+            "y": 868,
+            "scale": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-ban",
+      "title": "Nỏ bắn ra…",
+      "subtitle": "nghe như thần thoại?",
+      "narration": "Nỏ bắn ra, giặc chết hàng loạt. Nghe như thần thoại, đúng không?",
+      "claim": true,
+      "source": 4,
+      "tone": "warm",
+      "sfx": [
+        {
+          "sound": "whoosh",
+          "at": 1.85,
+          "gain_db": -10
+        }
+      ],
+      "shot": "volley",
+      "moves": [
+        {
+          "actor": "fall",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "rotate": 180,
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "bow",
+          "at": 0,
+          "for": 0,
+          "param": {
+            "draw": 0.0
+          }
+        },
+        {
+          "actor": "claw",
+          "at": 0.85,
+          "for": 0.6,
+          "ease": "in_out",
+          "to": {
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "bow",
+          "at": 0.9,
+          "for": 0.85,
+          "ease": "in_out",
+          "param": {
+            "draw": 1.0
+          }
+        },
+        {
+          "actor": "bow",
+          "at": 1.85,
+          "for": 0.0,
+          "param": {
+            "nocked": 0.0
+          }
+        },
+        {
+          "actor": "bow",
+          "at": 1.85,
+          "for": 0.15,
+          "ease": "out",
+          "param": {
+            "draw": 0.0
+          }
+        },
+        {
+          "actor": "arrow1",
+          "at": 1.94,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow1",
+          "at": 1.94,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": -175.8,
+            "y": -391.2
+          }
+        },
+        {
+          "actor": "arrow2",
+          "at": 1.91,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow2",
+          "at": 1.91,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": 60.5,
+            "y": -516.8
+          }
+        },
+        {
+          "actor": "arrow3",
+          "at": 1.88,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow3",
+          "at": 1.88,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": 295.8,
+            "y": -586.5
+          }
+        },
+        {
+          "actor": "arrow4",
+          "at": 1.85,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow4",
+          "at": 1.85,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": 540.0,
+            "y": -610.0
+          }
+        },
+        {
+          "actor": "arrow5",
+          "at": 1.88,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow5",
+          "at": 1.88,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": 784.2,
+            "y": -586.5
+          }
+        },
+        {
+          "actor": "arrow6",
+          "at": 1.91,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow6",
+          "at": 1.91,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": 1019.5,
+            "y": -516.8
+          }
+        },
+        {
+          "actor": "arrow7",
+          "at": 1.94,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "arrow7",
+          "at": 1.94,
+          "for": 0.6,
+          "ease": "out",
+          "to": {
+            "x": 1255.8,
+            "y": -391.2
+          }
+        },
+        {
+          "actor": "fall",
+          "at": 2.75,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "fall",
+          "at": 2.75,
+          "for": 1.08,
+          "ease": "in",
+          "to": {
+            "y": 1500
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 3.0,
+          "for": 0.83,
+          "ease": "in",
+          "to": {
+            "y": 1060
+          }
+        }
+      ]
+    },
+    {
+      "id": "cau-vuc",
+      "title": "6/1959 · Cầu Vực",
+      "subtitle": "hố ~1 m × 1 m, sâu ~1,2 m",
+      "narration": "Cho đến tháng Sáu năm 1959. Công nhân đắp đường qua khu Cổ Loa, tới chỗ gọi là Cầu Vực, thì cuốc trúng một cái hố gần vuông, mỗi cạnh chừng một mét, sâu hơn một mét.",
+      "claim": true,
+      "source": 0,
+      "shot": "pit",
+      "moves": [
+        {
+          "actor": "dig",
+          "at": 0,
+          "for": 0,
+          "param": {
+            "dug": 0.0
+          }
+        },
+        {
+          "actor": "drop",
+          "at": 0,
+          "for": 0.75,
+          "ease": "in",
+          "to": {
+            "y": 735
+          }
+        },
+        {
+          "actor": "drop",
+          "at": 0.75,
+          "for": 0.9,
+          "ease": "in_out",
+          "to": {
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "dig",
+          "at": 5.3,
+          "for": 3.0,
+          "ease": "in_out",
+          "param": {
+            "dug": 1.0
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 4.8,
+          "for": 4.0,
+          "ease": "in_out",
+          "to": {
+            "x": 595.0,
+            "y": 790,
+            "scale": 1.3
+          }
+        }
+      ]
+    },
+    {
+      "id": "kho-ten",
+      "title": "93 KG\nMŨI TÊN ĐỒNG",
+      "subtitle": "gần 10.000 chiếc",
+      "narration": "Bên trong là chín mươi ba ký mũi tên đồng, ước tính gần một vạn chiếc.",
+      "claim": true,
+      "source": 0,
+      "tone": "warm",
+      "shot": "pit",
+      "moves": [
+        {
+          "actor": "dig",
+          "at": 0.15,
+          "for": 2.6,
+          "ease": "in_out",
+          "param": {
+            "finds": 1.0
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 0.15,
+          "for": 3.2,
+          "ease": "in_out",
+          "to": {
+            "x": 595.0,
+            "y": 768,
+            "scale": 1.75
+          }
+        }
+      ]
+    },
+    {
+      "id": "ba-canh",
+      "title": "Ba cạnh · chuôi dài",
+      "subtitle": "“mũi tên Cổ Loa”",
+      "narration": "Hầu hết là loại ba cạnh sắc, chuôi dài, sau này gọi luôn là mũi tên Cổ Loa.",
+      "claim": true,
+      "source": 0,
+      "tone": "warm",
+      "shot": "types",
+      "moves": [
+        {
+          "actor": "four",
+          "at": 0,
+          "for": 0,
+          "param": {
+            "shown": 0.0
+          }
+        },
+        {
+          "actor": "one",
+          "at": 0.2,
+          "for": 4.0,
+          "ease": "in_out",
+          "to": {
+            "rotate": -5,
+            "scale": 2.42
+          }
+        }
+      ]
+    },
+    {
+      "id": "mot-phan-tu",
+      "title": "1/4 đã mài\n3/4 còn vết đúc",
+      "subtitle": "trái: đã mài · ba chiếc phải: còn via",
+      "narration": "Điều lạ là chỉ khoảng một phần tư đã được mài giũa. Ba phần tư còn lại vẫn nguyên vết khuôn, như vừa đúc xong.",
+      "claim": true,
+      "source": 1,
+      "shot": "types",
+      "moves": [
+        {
+          "actor": "one",
+          "at": 0.0,
+          "for": 0.7,
+          "ease": "in_out",
+          "to": {
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "four",
+          "at": 0.35,
+          "for": 0.9,
+          "ease": "out",
+          "param": {
+            "shown": 0.25
+          }
+        },
+        {
+          "actor": "four",
+          "at": 2.6,
+          "for": 2.0,
+          "ease": "linear",
+          "param": {
+            "shown": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "chon-giau",
+      "title": "Kho tên bị chôn giấu",
+      "subtitle": "mới ra lò, chôn khi có biến",
+      "narration": "Nghĩa là đây là kho tên mới ra lò, bị chôn giấu khi có biến.",
+      "claim": true,
+      "source": 1,
+      "tone": "cold",
+      "shot": "hidden",
+      "moves": [
+        {
+          "actor": "moon",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "y": 470,
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "moon",
+          "at": 0.1,
+          "for": 2.6,
+          "ease": "out",
+          "to": {
+            "y": 400,
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 0.2,
+          "for": 3.2,
+          "ease": "in_out",
+          "to": {
+            "y": 760,
+            "scale": 1.08
+          }
+        }
+      ]
+    },
+    {
+      "id": "den-thuong",
+      "title": "Đền Thượng\n2004–2007",
+      "subtitle": "khai quật trong thành Nội",
+      "narration": "Chưa hết. Từ năm 2004 đến 2007, khai quật ở Đền Thượng, ngay trong thành Nội,",
+      "claim": true,
+      "source": 2,
+      "shot": "foundry",
+      "moves": [
+        {
+          "actor": "temple",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "site",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "trench",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 0.3,
+          "for": 5.2,
+          "ease": "in_out",
+          "to": {
+            "y": 780,
+            "scale": 1.06
+          }
+        }
+      ]
+    },
+    {
+      "id": "lo-duc",
+      "title": "Lò đúc · than tro\nkhuôn đá",
+      "narration": "các nhà khảo cổ tìm thấy dấu tích lò đúc, lớp than tro, và rất nhiều khuôn đá.",
+      "claim": true,
+      "source": [
+        0,
+        2
+      ],
+      "tone": "warm",
+      "shot": "foundry",
+      "moves": [
+        {
+          "actor": "camera",
+          "at": 0.0,
+          "for": 2.0,
+          "ease": "in_out",
+          "to": {
+            "y": 1240,
+            "scale": 1.0
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 2.2,
+          "for": 2.4,
+          "ease": "in",
+          "to": {
+            "y": 1300
+          }
+        }
+      ]
+    },
+    {
+      "id": "khuon",
+      "title": "Khuôn ba mảnh",
+      "subtitle": "ruột khuôn = mũi tên Cầu Vực",
+      "narration": "Mỗi khuôn gồm ba mảnh ghép lại, ở giữa là hình mũi tên giống hệt kho Cầu Vực.",
+      "claim": true,
+      "source": 0,
+      "shot": "mould",
+      "moves": [
+        {
+          "actor": "mould.p1",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -95
+          }
+        },
+        {
+          "actor": "mould.p1",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p2",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -95
+          }
+        },
+        {
+          "actor": "mould.p2",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p3",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -95
+          }
+        },
+        {
+          "actor": "mould.p3",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p4",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -95
+          }
+        },
+        {
+          "actor": "mould.p4",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p5",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -95
+          }
+        },
+        {
+          "actor": "mould.p5",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p6",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 95
+          }
+        },
+        {
+          "actor": "mould.p6",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p7",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 95
+          }
+        },
+        {
+          "actor": "mould.p7",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p8",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 95
+          }
+        },
+        {
+          "actor": "mould.p8",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p9",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 95
+          }
+        },
+        {
+          "actor": "mould.p9",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p10",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 95
+          }
+        },
+        {
+          "actor": "mould.p10",
+          "at": 0.5,
+          "for": 1.3,
+          "ease": "settle",
+          "to": {
+            "x": 0
+          }
+        },
+        {
+          "actor": "mould.p19",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 41.6,
+            "y": -24.0
+          }
+        },
+        {
+          "actor": "mould.p19",
+          "at": 0.7,
+          "for": 1.2,
+          "ease": "settle",
+          "to": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "actor": "mould.p20",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 41.6,
+            "y": -24.0
+          }
+        },
+        {
+          "actor": "mould.p20",
+          "at": 0.7,
+          "for": 1.2,
+          "ease": "settle",
+          "to": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "actor": "mould.p21",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 0.0,
+            "y": 48.0
+          }
+        },
+        {
+          "actor": "mould.p21",
+          "at": 0.7,
+          "for": 1.2,
+          "ease": "settle",
+          "to": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "actor": "mould.p22",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": 0.0,
+            "y": 48.0
+          }
+        },
+        {
+          "actor": "mould.p22",
+          "at": 0.7,
+          "for": 1.2,
+          "ease": "settle",
+          "to": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "actor": "mould.p23",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -41.6,
+            "y": -24.0
+          }
+        },
+        {
+          "actor": "mould.p23",
+          "at": 0.7,
+          "for": 1.2,
+          "ease": "settle",
+          "to": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "actor": "mould.p24",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "x": -41.6,
+            "y": -24.0
+          }
+        },
+        {
+          "actor": "mould.p24",
+          "at": 0.7,
+          "for": 1.2,
+          "ease": "settle",
+          "to": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "actor": "ref",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 0
+          }
+        },
+        {
+          "actor": "ref",
+          "at": 2.1,
+          "for": 0.8,
+          "ease": "in_out",
+          "to": {
+            "opacity": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "xuong-duc",
+      "title": "Không có rùa thần.\nCó xưởng đúc.",
+      "narration": "Không có rùa thần nào cả. Nhưng có một xưởng đúc vũ khí ngay giữa kinh đô,",
+      "claim": true,
+      "source": [
+        0,
+        2
+      ],
+      "shot": "workshop",
+      "moves": [
+        {
+          "actor": "camera",
+          "at": 0.3,
+          "for": 4.0,
+          "ease": "in_out",
+          "to": {
+            "y": 860,
+            "scale": 1.22
+          }
+        }
+      ]
     },
     {
       "id": "doi-quan-no",
@@ -360,7 +1388,6 @@
       "narration": "và một đội quân nỏ đủ lớn để cần tới hàng vạn mũi tên.",
       "claim": true,
       "source": 0,
-      "transition": "dissolve",
       "sfx": [
         {
           "sound": "drum",
@@ -368,26 +1395,36 @@
           "gain_db": -8
         }
       ],
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
-          {
-            "type": "artwork",
-            "name": "crossbow_rack",
-            "x": 540,
-            "y": 880,
-            "scale": 0.8
-          },
-          {
-            "type": "artwork",
-            "name": "arrowheads_heap",
-            "x": 540,
-            "y": 1110,
-            "scale": 0.85
+      "shot": "army",
+      "moves": [
+        {
+          "actor": "heap",
+          "at": 0,
+          "for": 0,
+          "param": {
+            "shown": 0.15
           }
-        ]
-      }
+        },
+        {
+          "actor": "heap",
+          "at": 0.2,
+          "for": 2.4,
+          "ease": "out",
+          "param": {
+            "shown": 1.0
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 0.0,
+          "for": 3.2,
+          "ease": "in_out",
+          "to": {
+            "y": 760,
+            "scale": 1.06
+          }
+        }
+      ]
     },
     {
       "id": "bao-vat",
@@ -396,7 +1433,6 @@
       "narration": "Bộ khuôn đúc ấy nay đã là bảo vật quốc gia.",
       "claim": true,
       "source": 3,
-      "transition": "fade",
       "tone": "warm",
       "sfx": [
         {
@@ -405,41 +1441,60 @@
           "gain_db": -10
         }
       ],
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
-          {
-            "type": "ground",
-            "y": 1092,
-            "height": 52
-          },
-          {
-            "type": "artwork",
-            "name": "plinth_plain",
-            "x": 540,
-            "y": 1095,
-            "scale": 1.6
-          },
-          {
-            "type": "artwork",
-            "name": "mould_plain",
-            "x": 540,
-            "y": 812,
-            "scale": 0.55
+      "shot": "ending",
+      "moves": [
+        {
+          "actor": "ground",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
           }
-        ]
-      }
+        },
+        {
+          "actor": "plinth",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "treasure",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "bow",
+          "at": 0,
+          "for": 0,
+          "to": {
+            "opacity": 1
+          }
+        },
+        {
+          "actor": "camera",
+          "at": 0.0,
+          "for": 2.8,
+          "ease": "in_out",
+          "to": {
+            "y": 700,
+            "scale": 1.05
+          }
+        }
+      ]
     },
     {
       "id": "that-thu",
       "title": "Vậy vì sao\nCổ Loa vẫn thất thủ?",
       "subtitle": "Bí mật nằm ở chiếc lẫy nỏ",
       "narration": "Vũ khí mạnh như vậy… [pause 300ms] thì vì sao Cổ Loa vẫn thất thủ? [pause 400ms] Câu trả lời… [pause 300ms] nằm ở chính chiếc lẫy nỏ này.",
-      "transition": "fadeblack",
+      "claim": true,
+      "source": 4,
       "tone": "gray",
-      "living": true,
-      "particles": "dust",
       "sfx": [
         {
           "sound": "wind",
@@ -448,21 +1503,29 @@
           "gain_db": -20
         }
       ],
-      "text_in": "fade",
-      "auto_sfx": false,
-      "scene": {
-        "layers": [
-          {
-            "type": "artwork",
-            "name": "crossbow_missing",
-            "x": 540,
-            "y": 1100,
-            "scale": 1.55
+      "shot": "ending",
+      "moves": [
+        {
+          "actor": "camera",
+          "at": 0.0,
+          "for": 1.8,
+          "ease": "in_out",
+          "to": {
+            "y": 1500,
+            "scale": 1.0
           }
-        ]
-      },
-      "claim": true,
-      "source": 4
+        },
+        {
+          "actor": "camera",
+          "at": 2.0,
+          "for": 4.6,
+          "ease": "in_out",
+          "to": {
+            "y": 1650,
+            "scale": 1.45
+          }
+        }
+      ]
     }
   ]
 }

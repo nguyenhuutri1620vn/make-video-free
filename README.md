@@ -204,7 +204,7 @@ python -m history_shorts artwork check
 python -m history_shorts artwork preview --name torch --out output/torch.png
 ```
 
-How to draw one: `docs/artwork-guide.md`. Shipped: `tablet_altar` (the tablet layer as a file), `torch`, and the Cổ Loa objects (`dig_site_*`, `crossbow_*`, `arrowheads_*`, `excavation_*`, `mould`, `mould_plain`, `turtle`, `plinth_plain`) used by `examples/co_loa`. A linear gradient may give `"span": [start, end]` instead of running over the part's own bounds.
+How to draw one: `docs/artwork-guide.md`. Shipped: `tablet_altar` (the tablet layer as a file), `torch`, and the Cổ Loa objects (`dig_site_*`, `crossbow_*`, `arrowheads_*`, `excavation_*`, `mould`, `mould_plain`, `turtle`, `plinth_plain`) used by `examples/co_loa`, plus `arrow` (one arrow in flight, origin mid-shaft) and `golden_claw` (the legend's claw alone) for animated shots. A linear gradient may give `"span": [start, end]` instead of running over the part's own bounds.
 
 ### Warrior characters (v2.4, M12)
 
@@ -324,6 +324,8 @@ python -m history_shorts render   --script path/to/script.json --jobs 4
 - `--preview` writes one contact sheet per shot to `<out dir>/shots/<shot id>.png`: a small frame at every slide start and every move end, each labelled with its time. They show the video's own frames (joins and tones included). No slide PNGs are written for a 2.6 script.
 - A move is `{ "actor", "at", "for", "ease", "to": {x, y, rotate, scale, opacity, mirror}, "param", "path": "line|arc", "bend" }`, or `{ "actor", "action" }` or `{ "actor", "walk_to": [x, y], "for" }` for a character, or `{ "actor": "camera", "follow": "<actor id>" }`. A part of an artwork file is addressed as `"<layer id>.<part id>"`. Camera `x` and `y` set the centre of the view and `scale` the zoom.
 - Shot transitions are `cut`, `dissolve`, `{"kind": "match", "from": "<actor in the previous shot>", "to": "<actor in this shot>"}` and `{"kind": "follow", "direction": "left|right|up|down"}`. A transition overlaps the end of one shot and the start of the next; it never adds time.
+- Layer params the pilot animates (spec A.9.1 `param`): `dig_site` `dug` and `finds`, `arrowheads` `shown`, `crossbow` `draw` and `nocked`; each defaults to the still look. `examples/co_loa` is the 2.6 pilot (11 shots, 15 slides).
+- Still layers are not clipped to the visual region (as on a still slide); a layer that a camera tilt would slide over the header or the text needs a move (the pilot gives such layers a no-op `opacity: 1` move), since actors are drawn inside the visual region only.
 - The render report gains a `shots` list with each shot's id, start, end, slides and transition. Tuning lives in the theme's optional `animation` block (spec A.9.2).
 
 ### Sources workflow
