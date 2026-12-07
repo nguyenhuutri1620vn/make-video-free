@@ -415,6 +415,22 @@ def test_preview_ignores_video_flags_with_a_warning(
         assert f"WARN {flag} has no effect with --preview" in text
 
 
+def test_preview_says_audio_only_times_the_contact_sheets(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With --preview, --audio still fits the durations a 2.6 contact sheet is cut to; the
+    warning says so instead of claiming it has no effect."""
+    import argparse
+
+    from history_shorts.cli import _warn_ignored_flags
+
+    flags = {"music": None, "music_volume": None, "sfx_volume": None, "keep_temp": False}
+    _warn_ignored_flags(argparse.Namespace(preview=True, jobs=None, audio="a.json", **flags))
+    text = capsys.readouterr().out
+    assert "--audio has no effect" not in text
+    assert "WARN --audio with --preview only times the shot contact sheets" in text
+
+
 def test_report_goes_next_to_output_for_unicode_paths(
     tmp_path: Path,
     tmp_script: ScriptFactory,
@@ -459,3 +475,109 @@ def test_unknown_ffmpeg_version_prints_warn_line(
     code, text = run_cli(argv_for(tmp_script(slides=TWO), tmp_path / "v.mp4"), capsys)
     assert code == 0, text
     assert "WARN could not determine the FFmpeg version (dev build?); continuing" in text
+
+
+SHOTS_FIXTURE = Path(__file__).parent / "data" / "shots_min" / "script.json"
+
+
+def test_render_26_uses_shots_pipeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_ffmpeg: list[list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from history_shorts.shots import encode
+
+    calls: list[object] = []
+
+    def fake_render(info, script, theme, durations, opts, timings, *, spans):  # type: ignore[no-untyped-def]
+        calls.append((durations, opts.jobs, [s.shot.id for s in spans]))
+        timings["bake"] = 0.5
+        opts.out.parent.mkdir(parents=True, exist_ok=True)
+        opts.out.write_bytes(b"x")
+        return opts.out
+
+    def no_assemble(*args: object, **kwargs: object) -> None:
+        raise AssertionError("assemble must not run for a 2.6 script")
+
+    monkeypatch.setattr(encode, "render_shots", fake_render)
+    monkeypatch.setattr("history_shorts.cli.assemble", no_assemble)
+    out = tmp_path / "v.mp4"
+    code, text = run_cli(argv_for(SHOTS_FIXTURE, out, "--jobs", "2"), capsys)
+    assert code == 0, text
+    assert len(calls) == 1
+    assert calls[0] == ([1.0, 0.8, 0.8], 2, ["a", "b"])
+    assert "Slides: 3" in text.splitlines()
+    data = json.loads((tmp_path / "v.report.json").read_text(encoding="utf-8"))
+    assert [s["id"] for s in data["shots"]] == ["a", "b"]
+    assert {"render_shots", "bake"} <= data["timings"].keys()
+    assert "render_slides" not in data["timings"]
+
+
+def test_26_render_checks_the_timeline_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_ffmpeg: list[list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CLI validates the timeline (FR-48 over the shots included) and hands the spans to
+    ``render_shots``, which does not check them again."""
+    from history_shorts.shots import encode
+    from history_shorts.video import partial_path
+
+    checks: list[int] = []
+    real_checks = encode.character_issues
+
+    def counted(*args: object) -> object:
+        checks.append(1)
+        return real_checks(*args)  # type: ignore[arg-type]
+
+    def no_frames(*args: object) -> None:
+        partial_path(args[5].out).write_bytes(b"x")  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(encode, "character_issues", counted)
+    monkeypatch.setattr(encode, "_run_steps", no_frames)
+    out = tmp_path / "v.mp4"
+    code, text = run_cli(argv_for(SHOTS_FIXTURE, out), capsys)
+    assert code == 0, text
+    assert out.read_bytes() == b"x"
+    assert checks == [1]
+
+
+def test_26_timeline_error_is_a_validation_failure(
+    tmp_path: Path,
+    tmp_script: ScriptFactory,
+    fake_ffmpeg: list[list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    shots = {
+        "a": {
+            "scene": {
+                "layers": [
+                    {
+                        "type": "artwork",
+                        "name": "turtle",
+                        "x": 600,
+                        "y": 1000,
+                        "scale": 0.5,
+                        "id": "t",
+                    }
+                ]
+            }
+        }
+    }
+    move = {"actor": "t", "at": 0.1, "for": 2.5, "to": {"x": 500}}
+    slides = [
+        {"title": "A", "shot": "a", "duration": 2, "moves": [move]},
+        {
+            "title": "B",
+            "shot": "a",
+            "duration": 2,
+            "moves": [{**move, "at": 0.0, "to": {"x": 300}}],
+        },
+    ]
+    script = tmp_script(slides=slides, extra={"schema_version": "2.6", "shots": shots})
+    # slide 1 move runs to 2.6 s, slide 2's starts at 2.0 s: they overlap on x
+    code, text = run_cli(argv_for(script, tmp_path / "v.mp4"), capsys)
+    assert code == 3, text
+    assert "ERROR" in text and "overlap" in text and "Traceback" not in text

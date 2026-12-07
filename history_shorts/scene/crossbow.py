@@ -62,7 +62,18 @@ def _stock(cv: Canvas, ctx: DrawContext) -> None:
     cv.fill(keep=True).color(pal[OUTLINE]).stroke(OUTLINE_WIDTH)
 
 
-def _bow(cv: Canvas, ctx: DrawContext) -> None:
+def _nut_y(draw: float) -> float:
+    """Where the string meets the stock: on the line between the bow tips when slack (0),
+    at the nut when drawn (1)."""
+    y, _, sweep, thick = BOW
+    nut = STRING[0]
+    if draw >= 1.0:
+        return nut
+    slack = y + sweep - thick / 2
+    return slack + (nut - slack) * draw
+
+
+def _bow(cv: Canvas, ctx: DrawContext, draw: float = 1.0) -> None:
     pal = ctx.palette
     y, span, sweep, thick = BOW
     cv.M(-span, y + sweep).C(-span * 0.5, y - 6.0, span * 0.5, y - 6.0, span, y + sweep)
@@ -72,14 +83,17 @@ def _bow(cv: Canvas, ctx: DrawContext) -> None:
     for x in (-span * 0.55, span * 0.55):
         cv.M(x, y - 10.0).L(x, y + 8.0)
     cv.color(pal[BOW_BAND]).stroke(4.0)
-    nut, color, width = STRING
+    _, color, width = STRING
+    nut = _nut_y(draw)
     cv.M(-span, y + sweep - thick / 2).L(0.0, nut).L(span, y + sweep - thick / 2)
     cv.color(pal[color], 0.9).stroke(width)
 
 
-def _arrow(cv: Canvas, ctx: DrawContext) -> None:
+def _arrow(cv: Canvas, ctx: DrawContext, shift: float = 0.0) -> None:
+    """The arrow on the stock, its nock on the string (``shift`` along the stock)."""
     pal = ctx.palette
     nock, tip, half = ARROW
+    nock, tip = nock + shift, tip + shift
     cv.rect(-half, tip + 22.0, 2 * half, nock - tip - 22.0).color(pal[ARROW_FILL]).fill()
     cv.M(0.0, tip).L(8.0, tip + 26.0).L(-8.0, tip + 26.0).Z()
     cv.color(pal[ARROW_TIP]).fill(keep=True).color(pal[OUTLINE]).stroke(1.0)
@@ -111,16 +125,31 @@ def _trigger(cv: Canvas, ctx: DrawContext, mode: str) -> None:
         cv.rect(-half * 0.6, y, half * 1.2, length * 0.8).color(pal["gold_dk"]).fill()
 
 
-def draw_one_crossbow(cv: Canvas, ctx: DrawContext, mode: str, *, loaded: bool = True) -> None:
-    """One crossbow in its own frame (butt at the origin, pointing up)."""
+def draw_one_crossbow(
+    cv: Canvas,
+    ctx: DrawContext,
+    mode: str,
+    *,
+    loaded: bool = True,
+    draw: float = 1.0,
+    nocked: float = 1.0,
+) -> None:
+    """One crossbow in its own frame (butt at the origin, pointing up). Animated shots draw
+    the string (``draw``) and fade the arrow on the stock (``nocked``)."""
     _stock(cv, ctx)
-    _bow(cv, ctx)
-    if loaded:
-        _arrow(cv, ctx)
+    _bow(cv, ctx, draw)
+    if loaded and nocked > 0.0:
+        shift = _nut_y(draw) - STRING[0]
+        if nocked >= 1.0:
+            _arrow(cv, ctx, shift)
+        else:
+            cv.push_group()
+            _arrow(cv, ctx, shift)
+            cv.pop_group(nocked)
     _trigger(cv, ctx, mode)
 
 
-def _volley(cv: Canvas, ctx: DrawContext) -> None:
+def _volley(cv: Canvas, ctx: DrawContext, draw: float = 1.0) -> None:
     pal = ctx.palette
     nose = STOCK[1]
     for k in range(VOLLEY_ARROWS):
@@ -138,7 +167,7 @@ def _volley(cv: Canvas, ctx: DrawContext) -> None:
         cv.rotate(angle)
         cv.M(0.0, -14.0).L(6.0, 6.0).L(-6.0, 6.0).Z().color(pal[ARROW_TIP]).fill()
         cv.restore()
-    draw_one_crossbow(cv, ctx, "volley", loaded=False)
+    draw_one_crossbow(cv, ctx, "volley", loaded=False, draw=draw)
 
 
 def _rack(cv: Canvas, ctx: DrawContext) -> None:
@@ -166,11 +195,11 @@ def draw_crossbow(
     cv.scale(layer.scale, layer.scale)
     if layer.mode == "volley":
         cv.rotate(VOLLEY_TILT)
-        _volley(cv, ctx)
+        _volley(cv, ctx, layer.draw)
     elif layer.mode == "rack":
         _rack(cv, ctx)
     else:
-        draw_one_crossbow(cv, ctx, layer.mode)
+        draw_one_crossbow(cv, ctx, layer.mode, draw=layer.draw, nocked=layer.nocked)
     cv.restore()
     return over(img, cv)
 

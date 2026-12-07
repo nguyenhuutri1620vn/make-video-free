@@ -21,6 +21,7 @@ One arrowhead is 270 units long in its own frame: tip at y = -270, tang end at y
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Final
 
 from numpy.random import Generator
@@ -173,38 +174,67 @@ def _shadow(cv: Canvas, ctx: DrawContext, spec: tuple[float, float, float, float
     cv.restore()
 
 
-def _single(cv: Canvas, ctx: DrawContext, rng: Generator) -> None:
+def reveal_share(shown: float, count: int, k: int) -> float:
+    """Opacity of item ``k`` of ``count`` when ``shown`` of them are drawn: whole items in
+    drawing order, the next one fading in."""
+    return min(max(shown * count - k, 0.0), 1.0)
+
+
+def revealed(cv: Canvas, alpha: float, draw: Callable[[], None]) -> None:
+    """``draw()`` at ``alpha``. A hidden item is still drawn (into a dropped group) so it uses
+    the RNG as a shown one does and the items after it keep their look."""
+    if alpha >= 1.0:
+        draw()
+        return
+    cv.push_group()
+    draw()
+    cv.pop_group(alpha)
+
+
+def _single(cv: Canvas, ctx: DrawContext, rng: Generator, shown: float = 1.0) -> None:
     cx, cy, r, alpha = SINGLE_POOL
     glow = ctx.palette[POOL_COLOR]
     cv.ellipse(cx, cy, r, r).rgrad(cx, cy, r, [(0, glow, alpha), (1, glow, 0.0)]).fill()
-    _shadow(cv, ctx, SINGLE_SHADOW)
-    cv.save()
-    cv.translate(*SINGLE_AT)
-    cv.rotate(SINGLE_TILT)
-    cv.translate(0.0, -TIP_Y / 2)  # rotate about the middle of the arrowhead
-    draw_one(cv, ctx, rng, polished=False)
-    cv.restore()
 
-
-def _pair(cv: Canvas, ctx: DrawContext, rng: Generator) -> None:
-    for side, polished in ((-1.0, True), (1.0, False)):
-        cx, cy, rx, ry, alpha = PAIR_SHADOW
-        _shadow(cv, ctx, (cx + side * PAIR_X, cy, rx, ry, alpha))
+    def one() -> None:
+        _shadow(cv, ctx, SINGLE_SHADOW)
         cv.save()
-        cv.translate(side * PAIR_X, PAIR_LIFT)
-        draw_one(cv, ctx, rng, polished=polished)
+        cv.translate(*SINGLE_AT)
+        cv.rotate(SINGLE_TILT)
+        cv.translate(0.0, -TIP_Y / 2)  # rotate about the middle of the arrowhead
+        draw_one(cv, ctx, rng, polished=False)
         cv.restore()
 
+    revealed(cv, reveal_share(shown, 1, 0), one)
 
-def _quarter(cv: Canvas, ctx: DrawContext, rng: Generator) -> None:
+
+def _pair(cv: Canvas, ctx: DrawContext, rng: Generator, shown: float = 1.0) -> None:
+    for k, (side, polished) in enumerate(((-1.0, True), (1.0, False))):
+
+        def one(side: float = side, polished: bool = polished) -> None:
+            cx, cy, rx, ry, alpha = PAIR_SHADOW
+            _shadow(cv, ctx, (cx + side * PAIR_X, cy, rx, ry, alpha))
+            cv.save()
+            cv.translate(side * PAIR_X, PAIR_LIFT)
+            draw_one(cv, ctx, rng, polished=polished)
+            cv.restore()
+
+        revealed(cv, reveal_share(shown, 2, k), one)
+
+
+def _quarter(cv: Canvas, ctx: DrawContext, rng: Generator, shown: float = 1.0) -> None:
     cx, cy, rx, ry, alpha = PAIR_SHADOW
     for k, x in enumerate(QUARTER_X):
-        _shadow(cv, ctx, (x, cy, rx * QUARTER_SCALE, ry, alpha))
-        cv.save()
-        cv.translate(x, PAIR_LIFT)
-        cv.scale(QUARTER_SCALE, QUARTER_SCALE)
-        draw_one(cv, ctx, rng, polished=k == 0)
-        cv.restore()
+
+        def one(k: int = k, x: float = x) -> None:
+            _shadow(cv, ctx, (x, cy, rx * QUARTER_SCALE, ry, alpha))
+            cv.save()
+            cv.translate(x, PAIR_LIFT)
+            cv.scale(QUARTER_SCALE, QUARTER_SCALE)
+            draw_one(cv, ctx, rng, polished=k == 0)
+            cv.restore()
+
+        revealed(cv, reveal_share(shown, len(QUARTER_X), k), one)
 
 
 def _heap_items(rng: Generator) -> list[tuple[float, float, float, float, bool]]:
@@ -221,39 +251,45 @@ def _heap_items(rng: Generator) -> list[tuple[float, float, float, float, bool]]
     return sorted(items, key=lambda item: item[1])
 
 
-def _heap(cv: Canvas, ctx: DrawContext, rng: Generator) -> None:
+def _heap(cv: Canvas, ctx: DrawContext, rng: Generator, shown: float = 1.0) -> None:
     pal = ctx.palette
     _shadow(cv, ctx, HEAP_SHADOW)
     half, height = HEAP_SIZE
     cv.M(-half - 20.0, 0.0).C(-half * 0.7, -height * 0.9, half * 0.7, -height * 0.9, half + 20.0, 0)
     cv.Z().vgrad(-height * 0.7, 0.0, [(0, pal[HEAP_SOIL[0]], 1), (1, pal[HEAP_SOIL[1]], 1)]).fill()
-    for x, y, angle, scale, polished in _heap_items(rng):
-        cv.save()
-        cv.translate(x, y)
-        cv.rotate(angle)
-        cv.scale(scale, scale)
-        cv.translate(0.0, -TIP_Y / 2)  # rotate about the middle of the arrowhead
-        draw_one(cv, ctx, rng, polished=polished)
-        cv.restore()
+    for k, (x, y, angle, scale, polished) in enumerate(_heap_items(rng)):
+
+        def one(x: float = x, y: float = y, angle: float = angle, scale: float = scale,
+                polished: bool = polished) -> None:  # fmt: skip
+            cv.save()
+            cv.translate(x, y)
+            cv.rotate(angle)
+            cv.scale(scale, scale)
+            cv.translate(0.0, -TIP_Y / 2)  # rotate about the middle of the arrowhead
+            draw_one(cv, ctx, rng, polished=polished)
+            cv.restore()
+
+        revealed(cv, reveal_share(shown, HEAP_COUNT, k), one)
 
 
 def draw_arrowheads(
     img: FloatImage, layer: ArrowheadsLayer, ctx: DrawContext, index: int
 ) -> FloatImage:
-    """Arrowheads in the chosen arrangement, shadows and light pool first."""
+    """Arrowheads in the chosen arrangement, shadows and light pool first; ``shown`` of them
+    (in drawing order) for animated shots."""
     cv = Canvas(CANVAS_W, CANVAS_H)
     rng = ctx.rng(index)
     cv.save()
     cv.translate(layer.x, layer.y)
     cv.scale(layer.scale, layer.scale)
     if layer.arrangement == "pair":
-        _pair(cv, ctx, rng)
+        _pair(cv, ctx, rng, layer.shown)
     elif layer.arrangement == "quarter":
-        _quarter(cv, ctx, rng)
+        _quarter(cv, ctx, rng, layer.shown)
     elif layer.arrangement == "heap":
-        _heap(cv, ctx, rng)
+        _heap(cv, ctx, rng, layer.shown)
     else:
-        _single(cv, ctx, rng)
+        _single(cv, ctx, rng, layer.shown)
     cv.restore()
     return over(img, cv)
 

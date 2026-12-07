@@ -24,9 +24,10 @@ from history_shorts import __version__
 from history_shorts.audio import AudioPlan
 from history_shorts.config import Script, Theme, load_script, load_theme
 from history_shorts.errors import HistoryShortsError, Issue, Issues, ValidationFailed
-from history_shorts.ffmpeg import TextLayer
+from history_shorts.ffmpeg import FfmpegInfo, TextLayer
 from history_shorts.living.motion import resolve_motions
 from history_shorts.living.types import LivingClip
+from history_shorts.shots.timeline import ShotSpan
 from history_shorts.video import (
     DEFAULT_MUSIC_VOLUME,
     DEFAULT_SFX_VOLUME,
@@ -205,12 +206,16 @@ def _warn_ignored_flags(args: argparse.Namespace) -> None:
                 ("--sfx-volume", args.sfx_volume),
                 ("--keep-temp", args.keep_temp),
                 ("--jobs", args.jobs),
-                ("--audio", args.audio),
             )
             if value is not None and value is not False
         ]
         for flag in given:
             print(f"WARN {flag} has no effect with --preview")
+        if args.audio is not None:  # the voices fit the durations a contact sheet is cut to
+            print(
+                "WARN --audio with --preview only times the shot contact sheets (schema 2.6); "
+                "no voice is mixed"
+            )
 
 
 def _warn_stale_slides(directory: Path, slide_count: int) -> None:
@@ -282,6 +287,45 @@ def _text_layers(script: Script, theme: Theme, out: Path) -> tuple[TextLayer | N
     )
 
 
+def _is_shot_script(script: Script) -> bool:
+    from history_shorts.script_config import SCHEMA_LEVELS, SHOT_LEVEL
+
+    return SCHEMA_LEVELS.get(script.schema_version, 0) >= SHOT_LEVEL
+
+
+def _shot_timeline(
+    script: Script, theme: Theme, durations: list[float]
+) -> tuple[list[ShotSpan], list[Issue]]:
+    """The shots' timeline and its warnings (printed as ``WARN`` lines); errors raise
+    ``ValidationFailed``."""
+    from history_shorts.shots.encode import checked_timeline
+
+    spans, warnings = checked_timeline(script, theme, durations)
+    for issue in warnings:
+        print(f"WARN {issue.format()}")
+    return spans, warnings
+
+
+def _render_shots_video(
+    info: FfmpegInfo,
+    script: Script,
+    theme: Theme,
+    durations: list[float],
+    opts: RenderOptions,
+    timings: dict[str, float],
+    spans: list[ShotSpan],
+) -> None:
+    from history_shorts.shots.encode import render_shots
+
+    phase = time.perf_counter()
+    inner: dict[str, float] = {}
+    try:  # the spans are validated already: render_shots does not check them again
+        render_shots(info, script, theme, durations, opts, inner, spans=spans)
+    finally:
+        timings.update(inner)
+        timings["render_shots"] = time.perf_counter() - phase
+
+
 def _encode_video(
     args: argparse.Namespace,
     script: Script,
@@ -314,6 +358,14 @@ def _encode_video(
     durations = _durations(script, theme, plan)
     if music is None and (warning := cues.music_cut_without_music(script)) is not None:
         print(f"WARN {warning.format()}")
+    shot_run = _is_shot_script(script)
+    spans: list[ShotSpan] = []
+    shot_warnings: list[Issue] = []
+    if shot_run:  # validate first: a timeline error is a validation failure, not a crash
+        try:
+            spans, shot_warnings = _shot_timeline(script, theme, durations)
+        except ValidationFailed as exc:
+            return _print_report(exc.issues.items)
     resolved = resolve_motions(script.slides)
     opts = RenderOptions(
         out=out,
@@ -327,12 +379,18 @@ def _encode_video(
         easings=tuple(easing for _, easing in resolved),
         voices=au.voice_inputs(plan, durations, theme.audio) if plan is not None else (),
         audio=theme.audio,
-        transitions=tuple(slide.transition for slide in script.slides),
-        text_layers=_text_layers(script, theme, out),
+        # shots draw their own transitions and text: no slide PNGs for these to point at
+        transitions=() if shot_run else tuple(slide.transition for slide in script.slides),
+        text_layers=() if shot_run else _text_layers(script, theme, out),
         sfx=cues.sfx_inputs(script, durations),
-        synth=cues.synth_jobs(script, durations, theme),
+        synth=cues.synth_jobs(script, durations, theme, spans if shot_run else None),
         cuts=cues.music_cuts(script, durations),
     )
+    if shot_run:
+        issues = [*issues, *shot_warnings]
+        return _encode_shots(
+            args, script, theme, issues, out, began, validated, plan, info, durations, opts, spans
+        )
     phase = time.perf_counter()
     paths = _render_pngs(args, script, theme, out)
     if paths is None:
@@ -363,6 +421,74 @@ def _encode_video(
         return EXIT_ERROR
     voiced = len(plan.voices) if plan is not None else None
     _print_summary(script, out, report, sum(durations), timings["total"], len(paths), voiced)
+    return EXIT_OK
+
+
+def _encode_shots(
+    args: argparse.Namespace,
+    script: Script,
+    theme: Theme,
+    issues: list[Issue],
+    out: Path,
+    began: float,
+    validated: float,
+    plan: AudioPlan | None,
+    info: FfmpegInfo,
+    durations: list[float],
+    opts: RenderOptions,
+    spans: list[ShotSpan],
+) -> int:
+    """The animated-shot path of ``_encode_video`` (schema 2.6): no slide PNGs."""
+    from history_shorts import report as rp
+
+    timings = {"validate": validated - began}
+    try:
+        _render_shots_video(info, script, theme, durations, opts, timings, spans)
+    except OSError as exc:
+        print(f"ERROR cannot write video to {out}: {exc.strerror or exc}")
+        return EXIT_ERROR
+    timings["total"] = time.perf_counter() - began
+    warnings = [i for i in issues if i.severity == "warning"]
+    data = rp.build_report(
+        script, theme, opts, durations, [], timings, warnings, info, audio=plan, spans=spans
+    )
+    try:
+        report = rp.write_report(out, data)
+    except OSError as exc:
+        print(f"ERROR cannot write report to {rp.report_path(out)}: {exc.strerror or exc}")
+        return EXIT_ERROR
+    voiced = len(plan.voices) if plan is not None else None
+    count = len(script.slides)
+    _print_summary(script, out, report, sum(durations), timings["total"], count, voiced)
+    return EXIT_OK
+
+
+def _preview_shots(
+    script: Script, theme: Theme, plan: AudioPlan | None, out: Path, validated: float
+) -> int:
+    """``--preview`` of a 2.6 script: one contact sheet per shot, no slide PNGs. The printed
+    time counts from ``validated`` (the script checked), as the slide preview's does."""
+    from history_shorts.shots.encode import bake_spans
+    from history_shorts.shots.preview import contact_sheets
+    from history_shorts.video import TEMP_PREFIX, drop_temp
+
+    try:
+        spans, _ = _shot_timeline(script, theme, _durations(script, theme, plan))
+    except ValidationFailed as exc:
+        return _print_report(exc.issues.items)
+    work = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX + "preview-"))
+    try:
+        baked = list(bake_spans(spans, script, theme, work))
+        sheets = contact_sheets(spans, baked, theme, out.parent)
+    except OSError as exc:
+        print(f"ERROR cannot write contact sheets to {out.parent / 'shots'}: {exc.strerror or exc}")
+        return EXIT_ERROR
+    finally:
+        drop_temp(work, False)
+    noun = "contact sheet" if len(sheets) == 1 else "contact sheets"
+    elapsed = time.perf_counter() - validated
+    print(f"Rendered {len(sheets)} shot {noun} to {sheets[0].parent} in {elapsed:.1f} s")
+    _print_sources(script)
     return EXIT_OK
 
 
@@ -407,6 +533,8 @@ def _cmd_render(args: argparse.Namespace) -> int:
     out: Path = args.out if args.out is not None else default_out_path(script)
     if not args.preview:
         return _encode_video(args, script, theme, issues, out, began, validated, plan)
+    if _is_shot_script(script):
+        return _preview_shots(script, theme, plan, out, validated)
     paths = _render_pngs(args, script, theme, out)
     if paths is None:
         return EXIT_ERROR

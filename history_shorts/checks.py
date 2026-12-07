@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import difflib
 import logging
+import re
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Final
 
@@ -57,6 +59,7 @@ from history_shorts.scene.boat import CREW_COUNT_ERROR, MAX_CREW, crew_placement
 from history_shorts.scene.people import placed_characters
 from history_shorts.scene.templates import expand
 from history_shorts.script_config import SlideAction, slide_duration
+from history_shorts.shots.parse import check_part_actors
 from history_shorts.text import (
     VIETNAMESE_CHARSET,
     TextFitError,
@@ -95,7 +98,35 @@ def check_all(script: Script, theme: Theme) -> list[Issue]:
     _check_characters(script, theme, issues)
     _check_actions(script, theme, issues)
     _check_artwork(script, theme, issues)
+    _check_shot_scenes(script, theme, issues)
+    issues.items.extend(check_part_actors(script, library_for(theme), theme.palette))
     return issues.items
+
+
+def _check_shot_scenes(script: Script, theme: Theme, issues: Issues) -> None:
+    """Run the scene checks over each declared shot's scene, as ``shots.<id>.scene...``.
+
+    The scene checks read ``slide.scene``, so each declared shot is wrapped in a stand-in
+    slide and its issues are re-pathed. Plain shots (``_<slide id>``) are checked as slides.
+    """
+    declared = [(sid, shot) for sid, shot in script.shots.items() if not sid.startswith("_")]
+    if not declared:
+        return
+    stand_ins = tuple(
+        Slide("", "x", "", None, shot.scene, "none", False, ()) for _, shot in declared
+    )
+    proxy = replace(script, slides=stand_ins, shots={})
+    inner = Issues()
+    _check_palette_refs(proxy, theme, inner)
+    _check_kits(proxy, inner)
+    _check_characters(proxy, theme, inner)
+    _check_artwork(proxy, theme, inner)
+    for item in inner.items:
+        match = re.match(r"slides\[(\d+)\]", item.path)
+        path = item.path
+        if match:
+            path = f"shots.{declared[int(match.group(1))][0]}" + path[match.end() :]
+        issues.items.append(replace(item, path=path))
 
 
 # --------------------------------------------------------------------------------------
@@ -553,10 +584,10 @@ def _check_actions(script: Script, theme: Theme, issues: Issues) -> None:
             issues.warning(name, f"{base}.actions", "actions only move on a living slide")
         styles = {item.spec.id: (item.spec, style) for item, style, _ in placed if item.spec.id}
         seconds = slide_duration(slide, theme.video.fps)
-        _check_action_list(name, base, slide.actions, styles, ids, seconds, issues)
+        check_action_list(name, base, slide.actions, styles, ids, seconds, issues)
 
 
-def _check_action_list(
+def check_action_list(
     name: str,
     base: str,
     actions: Sequence[SlideAction],
@@ -565,6 +596,9 @@ def _check_action_list(
     seconds: float,
     issues: Issues,
 ) -> None:
+    """M10 rules for timed actions (slide actions; shot ``action`` moves reuse it): known
+    character, no overlap per character, raise_flag needs a flag, stand_up needs a crouch.
+    Paths are ``{base}.actions[k]``."""
     known = ", ".join(sorted(ids)) or "none"
     last_end: dict[str, tuple[float, int]] = {}
     crouched = {cid: spec.pose != "standing" for cid, (spec, _) in styles.items()}

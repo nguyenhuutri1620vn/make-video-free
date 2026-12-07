@@ -59,6 +59,9 @@ class ValidationFailed(HistoryShortsError):
         count = len(issues.errors)
         super().__init__(f"validation failed with {count} error(s)")
 
+    def __reduce__(self) -> tuple[type[ValidationFailed], tuple[Issues]]:
+        return (type(self), (self.issues,))  # picklable across worker processes (M14)
+
 
 class FfmpegMissing(HistoryShortsError):
     exit_code = 4
@@ -73,7 +76,11 @@ class ImageUnreadable(HistoryShortsError):
 
     def __init__(self, path: Path, reason: object) -> None:
         self.path = path
+        self.reason = reason
         super().__init__(f"cannot read image {path}: {reason}")
+
+    def __reduce__(self) -> tuple[type[ImageUnreadable], tuple[Path, object]]:
+        return (type(self), (self.path, self.reason))
 
 
 class FfmpegFailed(HistoryShortsError):
@@ -83,3 +90,6 @@ class FfmpegFailed(HistoryShortsError):
         self.command = command
         self.stderr_tail = stderr_tail
         super().__init__(f"ffmpeg failed: {' '.join(command)}\n{stderr_tail}")
+
+    def __reduce__(self) -> tuple[type[FfmpegFailed], tuple[list[str], str]]:
+        return (type(self), (self.command, self.stderr_tail))
