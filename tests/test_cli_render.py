@@ -496,3 +496,42 @@ def test_render_26_uses_shots_pipeline(
     assert [s["id"] for s in data["shots"]] == ["a", "b"]
     assert {"render_shots", "bake"} <= data["timings"].keys()
     assert "render_slides" not in data["timings"]
+
+
+def test_26_timeline_error_is_a_validation_failure(
+    tmp_path: Path,
+    tmp_script: ScriptFactory,
+    fake_ffmpeg: list[list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    shots = {
+        "a": {
+            "scene": {
+                "layers": [
+                    {
+                        "type": "artwork",
+                        "name": "turtle",
+                        "x": 600,
+                        "y": 1000,
+                        "scale": 0.5,
+                        "id": "t",
+                    }
+                ]
+            }
+        }
+    }
+    move = {"actor": "t", "at": 0.1, "for": 2.5, "to": {"x": 500}}
+    slides = [
+        {"title": "A", "shot": "a", "duration": 2, "moves": [move]},
+        {
+            "title": "B",
+            "shot": "a",
+            "duration": 2,
+            "moves": [{**move, "at": 0.0, "to": {"x": 300}}],
+        },
+    ]
+    script = tmp_script(slides=slides, extra={"schema_version": "2.6", "shots": shots})
+    # slide 1 move runs to 2.6 s, slide 2's starts at 2.0 s: they overlap on x
+    code, text = run_cli(argv_for(script, tmp_path / "v.mp4"), capsys)
+    assert code == 3, text
+    assert "ERROR" in text and "overlap" in text and "Traceback" not in text

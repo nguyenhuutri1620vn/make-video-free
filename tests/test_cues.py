@@ -121,3 +121,53 @@ def test_shot_transition_auto_whoosh(tmp_script: ScriptFactory, theme: Theme) ->
 def test_shot_whoosh_opt_out(tmp_script: ScriptFactory, theme: Theme) -> None:
     script = _shot_script(tmp_script, {"kind": "follow", "direction": "left"}, auto_sfx=False)
     assert cues.synth_jobs(script, [3.0, 3.0, 3.0], theme) == ()
+
+
+def test_match_whoosh_is_centred_at_first_slide_start(
+    tmp_script: ScriptFactory, theme: Theme
+) -> None:
+    from history_shorts.shots.timeline import build_timeline
+
+    transition = {"kind": "match", "from": "k", "to": "k"}
+    shots = {
+        "a": {
+            "scene": {
+                "layers": [
+                    {
+                        "type": "artwork",
+                        "name": "turtle",
+                        "x": 600,
+                        "y": 1000,
+                        "scale": 0.5,
+                        "id": "k",
+                    }
+                ]
+            }
+        },
+        "b": {
+            "scene": {
+                "layers": [
+                    {
+                        "type": "artwork",
+                        "name": "turtle",
+                        "x": 600,
+                        "y": 1000,
+                        "scale": 0.5,
+                        "id": "k",
+                    }
+                ]
+            },
+            "transition": transition,
+        },
+    }
+    slides = [
+        {"title": "A", "shot": "a", "duration": 3},
+        {"title": "B", "shot": "b", "duration": 3},
+    ]
+    path = tmp_script(slides=slides, extra={"schema_version": "2.6", "shots": shots})
+    script = load_script(path)[0]
+    spans, _ = build_timeline(script, [3.0, 3.0], theme.animation, theme.video.fps)
+    assert spans[1].overlap_in > 0
+    (job,) = cues.synth_jobs(script, [3.0, 3.0], theme, spans)
+    assert (job.slide_index, job.pan, job.auto) == (1, (0.0, 0.0), True)
+    assert job.delay_ms == round((3.0 - cues.WHOOSH_LEAD) * 1000)

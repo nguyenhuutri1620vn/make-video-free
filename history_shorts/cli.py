@@ -289,17 +289,20 @@ def _is_shot_script(script: Script) -> bool:
     return SCHEMA_LEVELS.get(script.schema_version, 0) >= SHOT_LEVEL
 
 
-def _shot_timeline(script: Script, theme: Theme, durations: list[float]) -> list[ShotSpan]:
-    """The shots' timeline; warnings print as ``WARN`` lines, errors raise ``ValidationFailed``."""
+def _shot_timeline(
+    script: Script, theme: Theme, durations: list[float]
+) -> tuple[list[ShotSpan], list[Issue]]:
+    """The shots' timeline and its warnings (printed as ``WARN`` lines); errors raise
+    ``ValidationFailed``."""
     from history_shorts.shots.encode import timeline_issues
 
     spans, issues = timeline_issues(script, theme, durations)
-    for issue in issues:
-        if issue.severity == "warning":
-            print(f"WARN {issue.format()}")
+    warnings = [issue for issue in issues if issue.severity == "warning"]
+    for issue in warnings:
+        print(f"WARN {issue.format()}")
     if any(issue.severity == "error" for issue in issues):
         raise ValidationFailed(Issues(issues))
-    return spans
+    return spans, warnings
 
 
 def _render_shots_video(
@@ -353,6 +356,14 @@ def _encode_video(
     durations = _durations(script, theme, plan)
     if music is None and (warning := cues.music_cut_without_music(script)) is not None:
         print(f"WARN {warning.format()}")
+    shot_run = _is_shot_script(script)
+    spans: list[ShotSpan] = []
+    shot_warnings: list[Issue] = []
+    if shot_run:  # validate first: a timeline error is a validation failure, not a crash
+        try:
+            spans, shot_warnings = _shot_timeline(script, theme, durations)
+        except ValidationFailed as exc:
+            return _print_report(exc.issues.items)
     resolved = resolve_motions(script.slides)
     opts = RenderOptions(
         out=out,
@@ -366,15 +377,17 @@ def _encode_video(
         easings=tuple(easing for _, easing in resolved),
         voices=au.voice_inputs(plan, durations, theme.audio) if plan is not None else (),
         audio=theme.audio,
-        transitions=tuple(slide.transition for slide in script.slides),
-        text_layers=_text_layers(script, theme, out),
+        # shots draw their own transitions and text: no slide PNGs for these to point at
+        transitions=() if shot_run else tuple(slide.transition for slide in script.slides),
+        text_layers=() if shot_run else _text_layers(script, theme, out),
         sfx=cues.sfx_inputs(script, durations),
-        synth=cues.synth_jobs(script, durations, theme),
+        synth=cues.synth_jobs(script, durations, theme, spans if shot_run else None),
         cuts=cues.music_cuts(script, durations),
     )
-    if _is_shot_script(script):
+    if shot_run:
+        issues = [*issues, *shot_warnings]
         return _encode_shots(
-            args, script, theme, issues, out, began, validated, plan, info, durations, opts
+            args, script, theme, issues, out, began, validated, plan, info, durations, opts, spans
         )
     phase = time.perf_counter()
     paths = _render_pngs(args, script, theme, out)
@@ -421,11 +434,11 @@ def _encode_shots(
     info: FfmpegInfo,
     durations: list[float],
     opts: RenderOptions,
+    spans: list[ShotSpan],
 ) -> int:
     """The animated-shot path of ``_encode_video`` (schema 2.6): no slide PNGs."""
     from history_shorts import report as rp
 
-    spans = _shot_timeline(script, theme, durations)
     timings = {"validate": validated - began}
     try:
         _render_shots_video(info, script, theme, durations, opts, timings)
@@ -456,7 +469,10 @@ def _preview_shots(
     from history_shorts.shots.preview import contact_sheets
     from history_shorts.video import TEMP_PREFIX, drop_temp
 
-    spans = _shot_timeline(script, theme, _durations(script, theme, plan))
+    try:
+        spans, _ = _shot_timeline(script, theme, _durations(script, theme, plan))
+    except ValidationFailed as exc:
+        return _print_report(exc.issues.items)
     work = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX + "preview-"))
     try:
         baked = list(bake_spans(spans, script, theme, work))

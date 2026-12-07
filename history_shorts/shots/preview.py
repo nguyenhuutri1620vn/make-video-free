@@ -15,6 +15,7 @@ from typing import Final
 from PIL import Image, ImageDraw
 
 from history_shorts.config import Theme
+from history_shorts.ffmpeg import VIDEO_SIZE as FRAME_SIZE
 from history_shorts.render import write_png
 from history_shorts.shots.bake import BakedShot
 from history_shorts.shots.timeline import ShotSpan
@@ -23,7 +24,6 @@ from history_shorts.text import font
 
 SHEET_COLUMNS: Final = 4
 THUMB_WIDTH: Final = 270  # a quarter of the 1080 px frame
-FRAME_SIZE: Final = (1080, 1920)
 LABEL_SIZE: Final = 20  # px, the theme's subtitle font
 LABEL_HEIGHT: Final = 32
 GAP: Final = 8

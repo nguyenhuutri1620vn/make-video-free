@@ -7,7 +7,7 @@ for an audio stream is the caller's job.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -16,6 +16,7 @@ from history_shorts.errors import Issue
 from history_shorts.ffmpeg import VoiceInput
 from history_shorts.script_config import LIVING_LEVEL, SCHEMA_LEVELS, SHOT_LEVEL
 from history_shorts.sfx import SynthJob
+from history_shorts.shots.timeline import ShotSpan
 from history_shorts.video import overlaps
 
 # Transitions that move the picture get an automatic whoosh (M9), panned with the motion.
@@ -125,12 +126,15 @@ SHOT_WHOOSH_PAN: Final = {
 }
 
 
-def _shot_whooshes(script: Script, durations: list[float], theme: Theme) -> list[SynthJob]:
+def _shot_whooshes(
+    script: Script, durations: list[float], theme: Theme, spans: Sequence[ShotSpan] | None
+) -> list[SynthJob]:
     """The automatic whoosh of every ``follow`` or ``match`` shot join (M14), at the shot's
     first slide: centred for ``match``, panned by direction for ``follow``."""
     from history_shorts.shots.timeline import build_timeline
 
-    spans, _ = build_timeline(script, durations, theme.animation, theme.video.fps)
+    if spans is None:
+        spans, _ = build_timeline(script, durations, theme.animation, theme.video.fps)
     jobs: list[SynthJob] = []
     for span in spans:
         transition = span.shot.transition
@@ -154,8 +158,14 @@ def _shot_whooshes(script: Script, durations: list[float], theme: Theme) -> list
     return jobs
 
 
-def synth_jobs(script: Script, durations: list[float], theme: Theme) -> tuple[SynthJob, ...]:
-    """Every synthesized sound on the timeline: named cues, then (2.2) automatic whooshes."""
+def synth_jobs(
+    script: Script,
+    durations: list[float],
+    theme: Theme,
+    spans: Sequence[ShotSpan] | None = None,
+) -> tuple[SynthJob, ...]:
+    """Every synthesized sound on the timeline: named cues, then (2.2) automatic whooshes.
+    ``spans`` is the validated shot timeline of a 2.6 script (built here when not given)."""
     starts = _starts(durations)
     jobs = [
         SynthJob(
@@ -174,7 +184,7 @@ def synth_jobs(script: Script, durations: list[float], theme: Theme) -> tuple[Sy
     ]
     level = SCHEMA_LEVELS.get(script.schema_version, 0)
     if level >= SHOT_LEVEL:
-        jobs.extend(_shot_whooshes(script, durations, theme))
+        jobs.extend(_shot_whooshes(script, durations, theme, spans))
     elif level >= LIVING_LEVEL:
         transitions = [slide.transition for slide in script.slides]
         gaps = overlaps(durations, transitions, theme.transition.duration, theme.video.fps)
