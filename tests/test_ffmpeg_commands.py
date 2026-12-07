@@ -18,7 +18,6 @@ from history_shorts.ffmpeg import (
     FfmpegInfo,
     clip_cmd,
     concat_cmd,
-    concat_copy_cmd,
     concat_list_text,
     find_ffmpeg,
     mux_cmd,
@@ -140,12 +139,6 @@ def test_concat_cmd_exact() -> None:
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
         "-i", "/t/list.txt", "-c", "copy", "/t/v.mp4",
     ]  # fmt: skip
-
-
-def test_concat_copy_cmd_is_the_stream_copy_join() -> None:
-    assert concat_copy_cmd(INFO, Path("/t/list.txt"), Path("/t/v.mp4")) == concat_cmd(
-        INFO, Path("/t/list.txt"), Path("/t/v.mp4")
-    )
 
 
 def test_rawvideo_segment_cmd_is_list_without_shell() -> None:  # M14 encode

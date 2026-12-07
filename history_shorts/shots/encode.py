@@ -335,7 +335,7 @@ def _run_steps(
     joined = work / "video.mp4"
     list_file = work / "segments.txt"
     list_file.write_text(ffmpeg.concat_list_text([s.out for s in segments]), encoding="utf-8")
-    ffmpeg.run(ffmpeg.concat_copy_cmd(info, list_file, joined), verbose=opts.verbose)
+    ffmpeg.run(ffmpeg.concat_cmd(info, list_file, joined), verbose=opts.verbose)
     timings["concat"] = time.perf_counter() - started
 
     started = time.perf_counter()

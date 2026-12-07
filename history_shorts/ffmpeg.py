@@ -422,16 +422,11 @@ def concat_list_text(clips: list[Path]) -> str:
 
 
 def concat_cmd(info: FfmpegInfo, list_file: Path, out: Path) -> list[str]:
-    """Join clips without re-encoding."""
+    """Join clips (or the M14 shot segments) without re-encoding."""
     return [
         str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(out),
     ]  # fmt: skip
-
-
-def concat_copy_cmd(info: FfmpegInfo, list_file: Path, out: Path) -> list[str]:
-    """Join encoded segments (M14) without re-encoding: the same command as ``concat_cmd``."""
-    return concat_cmd(info, list_file, out)
 
 
 def rawvideo_segment_cmd(
