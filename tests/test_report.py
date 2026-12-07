@@ -151,3 +151,4 @@ def test_report_lists_shots(tmp_path: Path, theme: Theme) -> None:
         {"id": "b", "start": 1.8, "end": 2.6, "slides": [3], "transition": "match"},
     ]
     assert data["timings"] == {"render_shots": 1.0}
+    assert data["slides"][0] == {"index": 1, "duration": 1.0}  # no slide PNGs: no "png" key

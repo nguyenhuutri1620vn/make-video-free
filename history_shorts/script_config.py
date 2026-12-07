@@ -37,6 +37,7 @@ from history_shorts.shots.model import (
     TransitionKind,
 )
 from history_shorts.shots.parse import (
+    PLAIN_TRANSITIONS,
     build_actors,
     check_shot_slides,
     parse_moves,
@@ -641,6 +642,10 @@ def _slide_shot_name(ctx: Ctx, obj: Mapping[str, Any], level: int) -> str:
     for key in SHOT_FORBIDDEN_KEYS:
         if key in obj:
             ctx.at(key).error(f'not allowed on a slide in a shot (shot "{name}" holds it)')
+    if obj.get("text_in", "none") != "none":  # ruling R13: titles cross-fade at slide starts
+        ctx.at("text_in").warning(
+            "not supported inside a shot: ignored (the text cross-fades at slide starts)"
+        )
     return name
 
 
@@ -649,7 +654,7 @@ def _plain_shot(
 ) -> Shot:
     """The one-slide shot of a 2.6 slide without ``shot``; its id is set by the caller."""
     kind = slide.transition
-    if kind not in ("cut", "dissolve"):
+    if kind not in PLAIN_TRANSITIONS:
         ctx.at("transition").warning(f'"{kind}" is not a shot transition in 2.6; dissolve used')
         kind = "dissolve"
     return Shot(

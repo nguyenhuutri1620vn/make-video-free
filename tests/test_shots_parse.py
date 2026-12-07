@@ -316,3 +316,15 @@ def test_character_rest_falls_back_to_layer_baseline(tmp_script: ScriptFactory) 
     script, _ = _load(tmp_script, [{"title": "A", "shot": "s"}], shots)
     rest = {a.id: (a.rest.x, a.rest.y) for a in script.shots["s"].actors}
     assert rest == {"low": (300, 1150), "own": (800, 1000), "dflt": (540, 1100)}
+
+
+def test_text_in_inside_a_shot_warns_with_the_slide_path(tmp_script: ScriptFactory) -> None:
+    slides = [
+        {"title": "A", "shot": "dig", "text_in": "fade"},
+        {"title": "B", "shot": "dig", "text_in": "none"},
+        {"title": "C", "scene": {"layers": [dict(ART)]}, "text_in": "fade"},
+    ]
+    _, warnings = _load(tmp_script, slides, {"dig": _shot()})
+    found = [w for w in warnings if w.path.endswith("text_in")]
+    assert [w.path for w in found] == ["slides[0].text_in"]
+    assert "not supported inside a shot" in found[0].message

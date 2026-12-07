@@ -1115,7 +1115,7 @@ A top-level `shots` object maps a shot id (`^[a-z0-9][a-z0-9_-]{0,31}$`) to a sh
 | `transition` | no | How the shot enters from the previous one: a name or `{ "kind", … }`; see A.9.4. Default `cut`. |
 | `living`, `particles`, `auto_sfx` | no | The same meaning as on a 2.5 slide (A.4, A.8.5): living motion, particle layers, automatic whooshes. Parallax comes from each depth group moving with the camera scaled by the depth's `living.zoom_factor`. |
 
-A slide in a shot must not carry `scene`, `living`, `motion` or `transition` (error: the shot holds them). Its `title`, `subtitle`, `tag`, `narration`, `duration`, `claim`/`source`, `tone`, `sfx` and `music_cut` stay per slide. `text_in` is accepted but has no effect inside a shot (A.9.3).
+A slide in a shot must not carry `scene`, `living`, `motion` or `transition` (error: the shot holds them). Its `title`, `subtitle`, `tag`, `narration`, `duration`, `claim`/`source`, `tone`, `sfx` and `music_cut` stay per slide. `text_in` is accepted but has no effect inside a shot (A.9.3); a value other than `none` warns (A.9.5).
 
 A slide's `moves` (at most 64) are timed **from that slide's start**, so they follow the fitted voice. A move is exactly one of `to`, `action`, `walk_to`, `follow`:
 
@@ -1162,7 +1162,7 @@ Per frame, at time `t` (frame `i` shows `i / fps`): (1) the **picture**: backgro
 - Chrome (frame, scrolls, seal, tag pill, caption) is drawn once over the picture and never changes during a transition.
 - Characters: `action` moves run through the M10 timeline with shot-local times; on a `living` shot idle breathing is added; `walk_to` and turns are A.9.1.
 - Encoding: raw RGB24 frames are piped to FFmpeg (`list[str]`, no shell) in segments of 4 s (whole frames), each starting on a keyframe, joined by stream copy. Segment boundaries and the encoder thread count never depend on `--jobs`: the output is the same for any worker count. Voice, sfx and music reuse the existing audio code. Two renders of one script give identical frames.
-- `render --preview` writes `<out dir>/shots/<shot id>.png`, one contact sheet per shot (a labelled frame at every slide start and move end, from the same code as the video), and no slide PNGs. The render report gains `shots`: `[{id, start, end, slides (1-based), transition}]`.
+- `render --preview` writes `<out dir>/shots/<shot id>.png`, one contact sheet per shot (a labelled frame at every slide start and move end, from the same code as the video), and no slide PNGs. The render report gains `shots`: `[{id, start, end, slides (1-based), transition}]`; its `slides` rows are `{index, duration}` with no `png` key, since a shot render writes no slide PNGs.
 
 #### A.9.4 Transitions
 
@@ -1196,7 +1196,7 @@ A shot's `transition` is `"cut"`, `"dissolve"`, `{ "kind": "match", "from", "to"
 | A moving character whose union box (walk path, bob, turns, scale, action poses) reaches the seal, a tag, title or subtitle, or another head (FR-48) | Error naming the actor. |
 | `match`: unknown `from` (previous shot) or `to` (this shot) actor, or an actor off screen at the join | Error. |
 | `bend` on a `line` path; a `no slide uses this shot` shot | Warning. |
-| `text_in` on a slide in a shot (ruling R13) | No effect; the cross-fade of A.9.3 applies. |
+| `text_in` other than `none` on a slide in a shot (ruling R13) | Warning naming the slide's `text_in`; it has no effect, the cross-fade of A.9.3 applies. |
 
 `validate` runs the slide-to-shot rules and the part check; the timeline rules (overlap across slides, clamping, `match` actors on screen, formation actors, FR-48) need the fitted durations and run when `render` builds the timeline, including `--preview`. Errors stop the render with exit 3.
 
