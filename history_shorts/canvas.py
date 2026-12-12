@@ -44,6 +44,15 @@ class Canvas:
     def restore(self) -> None:
         self._cr.restore()
 
+    def push_group(self) -> None:
+        """Draw into a fresh group until ``pop_group``."""
+        self._cr.push_group()
+
+    def pop_group(self, alpha: float) -> None:
+        """Paint the last pushed group at ``alpha`` (0 drops it)."""
+        self._cr.pop_group_to_source()
+        self._cr.paint_with_alpha(alpha)
+
     def translate(self, x: float, y: float) -> None:
         self._cr.translate(x, y)
 

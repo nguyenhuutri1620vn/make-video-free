@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
@@ -24,6 +25,17 @@ REGIONS: Final[Mapping[str, Box]] = MappingProxyType(
         "subtitle": Box(0, 1400, 1080, 1500),
         "chrome": Box(0, 1540, 1080, 1920),
     }
+)
+
+# The gold frame's inner rule (``chrome.draw_frame``): inset from the canvas edge, line width.
+FRAME_INNER_INSET: Final = 58
+FRAME_INNER_WIDTH: Final = 1.5
+_WINDOW_X: Final = math.ceil(FRAME_INNER_INSET + FRAME_INNER_WIDTH / 2)
+
+# Where an animated shot's picture shows (M14): the visual region's rows, inside the frame's
+# inner rule (whole pixels). Camera moves never change a pixel outside it.
+PICTURE_WINDOW: Final = Box(
+    _WINDOW_X, REGIONS["visual"].y0, CANVAS_W - _WINDOW_X, REGIONS["visual"].y1
 )
 
 

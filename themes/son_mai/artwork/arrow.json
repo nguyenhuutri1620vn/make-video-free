@@ -1,0 +1,24 @@
+{
+ "artwork": "1",
+ "title": "Mũi tên bay",
+ "description": "One arrow in flight, tip up, a bronze three-bladed head, vermilion fletching and a fading gold trail behind it. The origin is the middle of the shaft, so it turns about its centre. Original artwork for animated shots (M14 pilot).",
+ "plane": "mid",
+ "parts": [
+  {"id": "trail", "rect": [-4, 70, 8, 190, 4],
+   "fill": {"stops": [["gold_lt", 0.45, 0.0], ["gold_lt", 0.0, 1.0]], "dir": "v", "span": [70.0, 260.0]}},
+  {"id": "shaft", "rect": [-3, -82, 6, 166, 2],
+   "fill": {"gradient": ["egg_tone", "brown_lt"], "dir": "h"},
+   "stroke": {"color": "gold_dk", "width": 0.8}},
+  {"id": "vane_left", "d": "M -3 46 L -15 74 L -15 94 L -3 74 Z",
+   "fill": {"gradient": ["vermilion", "vermilion_dk"], "dir": "v"},
+   "stroke": {"color": "gold", "width": 0.8}},
+  {"id": "vane_right", "d": "M 3 46 L 15 74 L 15 94 L 3 74 Z",
+   "fill": {"gradient": ["vermilion", "vermilion_dk"], "dir": "v"},
+   "stroke": {"color": "gold", "width": 0.8}},
+  {"id": "head", "d": "M 0 -128 C 6 -118 12 -104 12 -94 L 10 -80 L 4 -85 L 3 -76 L -3 -76 L -4 -85 L -10 -80 L -12 -94 C -12 -104 -6 -118 0 -128 Z",
+   "fill": {"gradient": ["gold_lt", "gold_dk"], "dir": "v"},
+   "stroke": {"color": "gold_dk", "width": 1.0}},
+  {"id": "ridge", "d": "M 0 -123 L 0 -86",
+   "stroke": {"color": "gold_lt", "width": 0.9}}
+ ]
+}

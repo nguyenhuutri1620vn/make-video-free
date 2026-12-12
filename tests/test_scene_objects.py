@@ -660,6 +660,76 @@ def test_crossbow_claw_glows_and_missing_leaves_an_empty_slot(ctx: Any, flat_bas
     assert claw[trigger].sum() > gone[trigger].sum()
 
 
+# --- animatable fields for animated shots (M14 pilot) -------------------------------------
+
+
+def test_dig_site_dug_opens_the_pit_from_the_surface(ctx: Any, flat_base: Base) -> None:
+    def pit(dug: float) -> FloatImage:
+        layer = DigSiteLayer(540, 700, 1.0, "pit", dug=dug)
+        return draw_dig_site(flat_base(), layer, ctx, 1)
+
+    full, half, closed = pit(1.0), pit(0.5), pit(0.0)
+    upper = (slice(700 + 20, 700 + 90), slice(540 - 30, 540 + 130))  # dug by half the depth
+    lower = (slice(700 + 140, 700 + 210), slice(540 - 30, 540 + 130))  # only by all of it
+    assert np.array_equal(half[upper], full[upper])
+    assert not np.array_equal(half[lower], full[lower])
+    assert not np.array_equal(closed[upper], full[upper])
+    assert closed[upper].mean() > full[upper].mean()  # soil, not the dark pit
+
+
+def test_dig_site_finds_fill_the_open_pit_from_the_bottom(ctx: Any, flat_base: Base) -> None:
+    def pit(finds: float) -> FloatImage:
+        layer = DigSiteLayer(540, 700, 1.0, "pit", finds=finds)
+        return draw_dig_site(flat_base(), layer, ctx, 1)
+
+    empty, half, full = pit(0.0), pit(0.5), pit(1.0)
+    top = (slice(700 + 22, 700 + 55), slice(540 - 30, 540 + 130))
+    bottom = (slice(700 + 150, 700 + 210), slice(540 - 30, 540 + 130))
+    assert np.array_equal(half[top], empty[top])  # the upper half is still empty
+    assert half[bottom].mean() > empty[bottom].mean()
+    assert full[top].mean() > empty[top].mean()
+    hoard = draw_dig_site(flat_base(), DigSiteLayer(540, 700, 1.0, "hoard"), ctx, 1)
+    inside = (slice(700 + 4, 700 + 214), slice(540 - 38, 540 + 138))
+    assert np.array_equal(full[inside], hoard[inside])  # the same arrowheads as the hoard
+
+
+@pytest.mark.parametrize(("shown", "count"), [(0.0, 0), (0.25, 1), (0.5, 2), (1.0, 4)])
+def test_arrowheads_shown_reveals_them_in_drawing_order(
+    ctx: Any, flat_base: Base, shown: float, count: int
+) -> None:
+    layer = ArrowheadsLayer(540, 1000, 1.0, "quarter", shown=shown)
+    after = draw_arrowheads(flat_base(), layer, ctx, 1)
+    full = draw_arrowheads(flat_base(), ArrowheadsLayer(540, 1000, 1.0, "quarter"), ctx, 1)
+    for k, x in enumerate((-195, -65, 65, 195)):
+        column = (slice(1000 - 250, 1000 - 20), slice(540 + x - 30, 540 + x + 30))
+        assert np.array_equal(after[column], full[column]) == (k < count), k
+
+
+def test_arrowheads_shown_fades_the_next_one_in(ctx: Any, flat_base: Base) -> None:
+    def quarter(shown: float) -> FloatImage:
+        return draw_arrowheads(
+            flat_base(), ArrowheadsLayer(540, 1000, 1.0, "quarter", shown=shown), ctx, 1
+        )
+
+    column = (slice(1000 - 250, 1000 - 20), slice(540 - 65 - 30, 540 - 65 + 30))
+    none, some, all_ = (quarter(v)[column].mean() for v in (0.25, 0.375, 0.5))
+    assert min(none, all_) < some < max(none, all_)
+
+
+def test_crossbow_draw_pulls_the_string_back_and_nocked_hides_the_arrow(
+    ctx: Any, flat_base: Base
+) -> None:
+    def bow(**fields: float) -> FloatImage:
+        return draw_crossbow(flat_base(), CrossbowLayer(540, 1100, 1.0, "claw", **fields), ctx, 1)
+
+    drawn, slack, empty = bow(), bow(draw=0.0), bow(nocked=0.0)
+    nut = (slice(1100 - 136, 1100 - 124), slice(540 - 12, 540 - 5))  # the drawn string
+    assert not np.array_equal(drawn[nut], slack[nut])
+    tip = (slice(1100 - 330, 1100 - 300), slice(540 - 8, 540 + 9))  # the arrow tip
+    assert drawn[tip].mean() != pytest.approx(empty[tip].mean())
+    assert np.array_equal(bow(draw=1.0, nocked=1.0), drawn)
+
+
 def test_turtle_faces_its_head_and_claw_is_optional(ctx: Any, flat_base: Base) -> None:
     right = draw_turtle(flat_base(), TurtleLayer(540, 1100, 1.0, 1, True), ctx, 1)
     left = draw_turtle(flat_base(), TurtleLayer(540, 1100, 1.0, -1, True), ctx, 1)

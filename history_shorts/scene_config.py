@@ -452,6 +452,7 @@ class ArrowheadsLayer:
     y: float
     scale: float
     arrangement: Literal["single", "pair", "quarter", "heap"] = "single"
+    shown: float = 1.0  # animated shots: share of the arrowheads drawn, in drawing order
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,6 +473,8 @@ class DigSiteLayer:
     y: float
     scale: float
     mode: Literal["buried", "pit", "hoard", "covered"] = "buried"
+    dug: float = 1.0  # animated shots: how far the pit is dug, 0 (closed) to 1 (full depth)
+    finds: float = 0.0  # animated shots, mode pit: share of the hoard lying in the pit
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,6 +485,8 @@ class CrossbowLayer:
     y: float
     scale: float
     mode: Literal["claw", "volley", "rack", "missing"] = "claw"
+    draw: float = 1.0  # animated shots: how far the string is drawn, 0 (slack) to 1
+    nocked: float = 1.0  # animated shots: opacity of the arrow lying on the stock
 
 
 @dataclass(frozen=True, slots=True)

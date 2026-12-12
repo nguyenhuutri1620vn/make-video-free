@@ -1,0 +1,33 @@
+{
+  "schema_version": "2.6",
+  "title": "Thử nghiệm cảnh động",
+  "sources": ["Nguồn thử nghiệm"],
+  "shots": {
+    "a": {
+      "scene": {
+        "layers": [
+          {"type": "artwork", "name": "turtle", "x": 600, "y": 1000, "scale": 0.5, "id": "turtle"}
+        ]
+      }
+    },
+    "b": {
+      "scene": {
+        "layers": [
+          {"type": "river", "y": 900, "height": 120},
+          {"type": "artwork", "name": "turtle", "x": 400, "y": 800, "scale": 0.5, "id": "kame"}
+        ]
+      },
+      "transition": {"kind": "match", "from": "turtle", "to": "kame"}
+    }
+  },
+  "slides": [
+    {
+      "title": "Mở đầu",
+      "shot": "a",
+      "duration": 1.0,
+      "moves": [{"actor": "turtle", "at": 0.1, "for": 0.5, "to": {"x": 500}}]
+    },
+    {"title": "Tiếp theo", "shot": "a", "duration": 0.8},
+    {"title": "Kết thúc", "shot": "b", "duration": 0.8}
+  ]
+}

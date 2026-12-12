@@ -133,3 +133,22 @@ def test_example_durations_are_whole_frames() -> None:
         for slide in example(name).slides:
             frames = slide_duration(slide, 30) * 30
             assert abs(frames - round(frames)) < 1e-9
+
+
+def test_report_lists_shots(tmp_path: Path, theme: Theme) -> None:
+    from history_shorts.shots.timeline import build_timeline
+
+    script, _ = load_script(Path(__file__).parent / "data" / "shots_min" / "script.json")
+    durations = [1.0, 0.8, 0.8]
+    spans, _ = build_timeline(script, durations, theme.animation, theme.video.fps)
+    opts = RenderOptions(out=tmp_path / "v.mp4", music=None)
+    info = FfmpegInfo(Path("ffmpeg"), Path("ffprobe"), (8, 1))
+    data = build_report(
+        script, theme, opts, durations, [], {"render_shots": 1.0}, [], info, spans=spans
+    )
+    assert data["shots"] == [
+        {"id": "a", "start": 0.0, "end": 1.8, "slides": [1, 2], "transition": "cut"},
+        {"id": "b", "start": 1.8, "end": 2.6, "slides": [3], "transition": "match"},
+    ]
+    assert data["timings"] == {"render_shots": 1.0}
+    assert data["slides"][0] == {"index": 1, "duration": 1.0}  # no slide PNGs: no "png" key

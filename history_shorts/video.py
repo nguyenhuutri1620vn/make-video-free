@@ -265,6 +265,20 @@ def _run_steps(
     timings["concat"] = time.perf_counter() - started
 
     started = time.perf_counter()
+    mux_video(info, joined, durations, theme, opts, work)
+    timings["mux"] = time.perf_counter() - started
+
+
+def mux_video(
+    info: FfmpegInfo,
+    joined: Path,
+    durations: list[float],
+    theme: Theme,
+    opts: RenderOptions,
+    work: Path,
+) -> None:
+    """Add the audio (voices, effects, music or silence) to the silent ``joined`` video and
+    write ``partial_path(opts.out)``; synthesized effects are written into ``work`` first."""
     total = round(sum(durations), TOTAL_DECIMALS)
     synthesized = _materialize_synth(opts.synth, theme, work)
     effects = scale_effects(opts.sfx + synthesized, opts.sfx_volume)
@@ -273,7 +287,6 @@ def _run_steps(
         info, joined, partial_path(opts.out), total, plan, opts.music, opts.music_volume, opts.audio
     )
     ffmpeg.run(mux, verbose=opts.verbose)
-    timings["mux"] = time.perf_counter() - started
 
 
 def assemble(
@@ -304,13 +317,13 @@ def assemble(
         os.replace(partial, out)
     except BaseException:
         partial.unlink(missing_ok=True)
-        _drop_temp(work, opts.keep_temp)
+        drop_temp(work, opts.keep_temp)
         raise
-    _drop_temp(work, opts.keep_temp)
+    drop_temp(work, opts.keep_temp)
     return out
 
 
-def _drop_temp(work: Path, keep: bool) -> None:
+def drop_temp(work: Path, keep: bool) -> None:
     if keep:
         logger.info("kept temporary files in %s", work)
     else:

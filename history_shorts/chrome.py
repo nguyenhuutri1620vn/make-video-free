@@ -17,7 +17,13 @@ from PIL import Image, ImageDraw, ImageFilter
 from history_shorts.canvas import Canvas
 from history_shorts.config import Palette, Theme, WavesSpec
 from history_shorts.image_config import slide_images
-from history_shorts.layout import CANVAS_H, CANVAS_W, SAFE_ZONE
+from history_shorts.layout import (
+    CANVAS_H,
+    CANVAS_W,
+    SAFE_ZONE,
+)
+from history_shorts.layout import FRAME_INNER_INSET as FRAME_INNER_INSET  # re-exported
+from history_shorts.layout import FRAME_INNER_WIDTH as FRAME_INNER_WIDTH  # re-exported
 from history_shorts.primitives import Box
 from history_shorts.text import font
 
@@ -27,8 +33,6 @@ if TYPE_CHECKING:
 # --- frame -----------------------------------------------------------------------------
 FRAME_OUTER_INSET: Final = 40
 FRAME_OUTER_WIDTH: Final = 5.0
-FRAME_INNER_INSET: Final = 58
-FRAME_INNER_WIDTH: Final = 1.5
 SCROLL_OUTER: Final = ((0, 70), (0, 20, 20, 0, 70, 0))  # M(0,70) C(0,20 20,0 70,0)
 SCROLL_OUTER_WIDTH: Final = 2.5
 SCROLL_INNER: Final = ((18, 54), (18, 30, 30, 18, 54, 18))  # M(18,54) C(18,30 30,18 54,18)

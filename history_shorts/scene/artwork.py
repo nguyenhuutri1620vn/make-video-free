@@ -9,7 +9,7 @@ fresh canvas, so later parts still cover it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 
 import numpy as np
@@ -138,9 +138,11 @@ def draw_parts(
     ctx: DrawContext,
     index: int,
     parts: Sequence[Part],
+    only: Collection[str] | None = None,
 ) -> FloatImage:
     """Draw ``parts`` (the file's parts, possibly moved) of ``art`` at ``layer``; a part is
-    clipped to the given version of its clip part."""
+    clipped to the given version of its clip part. With ``only``, just the parts whose id it
+    holds are drawn (clips still come from every part): a shot cuts part actors this way."""
     shapes = {part.id: part for part in parts}
     cv = Canvas(CANVAS_W, CANVAS_H)
     used = False
@@ -155,6 +157,8 @@ def draw_parts(
         used = True
 
     for part in parts:
+        if only is not None and part.id not in only:
+            continue
         if isinstance(part.fill, Texture):
             if used:
                 img, cv, used = over(img, cv), Canvas(CANVAS_W, CANVAS_H), False

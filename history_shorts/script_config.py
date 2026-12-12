@@ -10,8 +10,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, cast
 
 from history_shorts.errors import Issue, Issues
@@ -27,6 +28,25 @@ from history_shorts.scene_config import (
     TemplateScene,
     parse_scene,
 )
+from history_shorts.shots.model import (
+    ActorSpec,
+    CameraView,
+    Move,
+    Shot,
+    ShotTransition,
+    TransitionKind,
+)
+from history_shorts.shots.parse import (
+    PLAIN_TRANSITIONS,
+    build_actors,
+    check_shot_slides,
+    parse_moves,
+    parse_shots,
+    plain_shot_id,
+    shift_actors,
+    split_layer_ids,
+    with_part_actors,
+)
 from history_shorts.validation import Ctx, is_int, read_json_object
 
 SCRIPT_SCHEMA_VERSION = "2.0"  # the version every v2.0 script declares
@@ -35,6 +55,7 @@ LIVING_SCHEMA_VERSION = "2.2"  # adds living slides and synthesized sound cues (
 ANIMATED_SCHEMA_VERSION = "2.3"  # adds redrawn scene motion and character animation (M10)
 WARRIOR_SCHEMA_VERSION = "2.4"  # adds the warrior kit fields and props (M12)
 IMAGE_SCHEMA_VERSION = "2.5"  # adds the image layer (M13)
+SHOT_SCHEMA_VERSION = "2.6"  # adds animated shots, actor ids and moves (M14)
 SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = (
     SCRIPT_SCHEMA_VERSION,
     NARRATED_SCHEMA_VERSION,
@@ -42,6 +63,7 @@ SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = (
     ANIMATED_SCHEMA_VERSION,
     WARRIOR_SCHEMA_VERSION,
     IMAGE_SCHEMA_VERSION,
+    SHOT_SCHEMA_VERSION,
 )
 SCHEMA_LEVELS: Mapping[str, int] = {v: n for n, v in enumerate(SUPPORTED_SCHEMA_VERSIONS)}
 NARRATED_LEVEL = 1
@@ -49,6 +71,7 @@ LIVING_LEVEL = 2
 ANIMATED_LEVEL = 3
 WARRIOR_LEVEL = 4
 IMAGE_LEVEL = 5
+SHOT_LEVEL = 6
 SLIDE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
 MAX_TAG_CHARS = 28
@@ -92,6 +115,8 @@ A2_KEYS: tuple[str, ...] = ("transition", "tone", "text_in", "sfx", "music_cut")
 # M9 (2.2): living slides and synthesized sound cues.
 V22_KEYS: tuple[str, ...] = ("living", "particles", "auto_sfx")
 V23_KEYS: tuple[str, ...] = ("actions",)
+V26_KEYS: tuple[str, ...] = ("shot", "moves")  # slide keys new in 2.6 (M14)
+SHOT_FORBIDDEN_KEYS: tuple[str, ...] = ("scene", "living", "motion", "transition")
 V23_LAYER_TYPES: tuple[str, ...] = ("artwork",)  # layer types new in 2.3 (M11)
 V25_LAYER_TYPES: tuple[str, ...] = ("image",)  # layer types new in 2.5 (M13)
 # characters.actions.ACTIONS; kept here so the script parser does not import drawing code
@@ -127,7 +152,7 @@ _EMOJI_RANGES: tuple[tuple[int, int], ...] = (
     (0x200D, 0x200D),
 )
 
-_SCRIPT_KEYS = ("schema_version", "title", "sources", "slides")
+_SCRIPT_KEYS = ("schema_version", "title", "sources", "slides", "shots")
 _SOURCE_KEYS = ("text", "type")
 _SLIDE_KEYS = (
     "tag",
@@ -143,6 +168,7 @@ _SLIDE_KEYS = (
     *A2_KEYS,
     *V22_KEYS,
     *V23_KEYS,
+    *V26_KEYS,
 )
 _SFX_KEYS = ("file", "at", "gain_db", *V22_CUE_KEYS)
 _MUSIC_CUT_KEYS = ("at", "duration")
@@ -214,6 +240,8 @@ class Slide:
     particles: tuple[str, ...] = ()  # up to two kinds (2.5 allows a pair); () = none
     auto_sfx: bool = True  # a whoosh on moving transitions into this slide (2.2)
     actions: tuple[SlideAction, ...] = ()  # timed character actions (2.3)
+    shot: str = ""  # the shot this slide belongs to (2.6); set for every 2.6 slide
+    moves: tuple[Move, ...] = ()  # timeline entries, seconds after the slide start (2.6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +251,7 @@ class Script:
     sources: tuple[Source, ...]
     slides: tuple[Slide, ...]
     path: Path
+    shots: Mapping[str, Shot] = field(default_factory=lambda: MappingProxyType({}))  # 2.6
 
 
 # --------------------------------------------------------------------------------------
@@ -541,7 +570,7 @@ def _check_v25_keys(ctx: Ctx, obj: Mapping[str, Any]) -> None:
             ctx.at("scene").at("layers").idx(n).at("type").error(message)
 
 
-def _parse_particles(ctx: Ctx, obj: Mapping[str, Any]) -> tuple[str, ...]:
+def parse_particles(ctx: Ctx, obj: Mapping[str, Any]) -> tuple[str, ...]:
     """``particles``: a name, or (2.5) an array of up to two distinct names; ``none`` = ()."""
     raw = obj.get("particles", "none")
     if not isinstance(raw, list):
@@ -599,16 +628,57 @@ def _check_version_keys(ctx: Ctx, obj: Mapping[str, Any], level: int) -> None:
         _check_v24_keys(ctx, obj)
     if level < IMAGE_LEVEL:
         _check_v25_keys(ctx, obj)
+    if level < SHOT_LEVEL:
+        for key in V26_KEYS:
+            if key in obj:
+                ctx.at(key).error(f'requires schema_version "{SHOT_SCHEMA_VERSION}"')
+
+
+def _slide_shot_name(ctx: Ctx, obj: Mapping[str, Any], level: int) -> str:
+    """``shot`` of a 2.6 slide ("" when absent); a slide in a shot holds no scene fields."""
+    if level < SHOT_LEVEL or "shot" not in obj:
+        return ""
+    name = ctx.str_(obj, "shot")
+    for key in SHOT_FORBIDDEN_KEYS:
+        if key in obj:
+            ctx.at(key).error(f'not allowed on a slide in a shot (shot "{name}" holds it)')
+    if obj.get("text_in", "none") != "none":  # ruling R13: titles cross-fade at slide starts
+        ctx.at("text_in").warning(
+            "not supported inside a shot: ignored (the text cross-fades at slide starts)"
+        )
+    return name
+
+
+def _plain_shot(
+    ctx: Ctx, slide: Slide, scene: LayerScene | TemplateScene | None, actors: list[ActorSpec]
+) -> Shot:
+    """The one-slide shot of a 2.6 slide without ``shot``; its id is set by the caller."""
+    kind = slide.transition
+    if kind not in PLAIN_TRANSITIONS:
+        ctx.at("transition").warning(f'"{kind}" is not a shot transition in 2.6; dissolve used')
+        kind = "dissolve"
+    return Shot(
+        id="",
+        scene=scene if scene is not None else LayerScene(layers=()),
+        actors=tuple(actors),
+        camera=CameraView(),
+        transition=ShotTransition(cast(TransitionKind, kind)),
+        living=slide.living,
+        particles=slide.particles,
+        auto_sfx=slide.auto_sfx,
+    )
 
 
 def _parse_slide(
     ctx: Ctx, raw: object, sources: tuple[Source, ...] | None, level: int, base: Path
-) -> Slide | None:
+) -> tuple[Slide, Shot | None] | None:
+    """The slide and, for a 2.6 slide without ``shot``, its own one-slide shot (id unset)."""
     if not isinstance(raw, dict):
         ctx.error("must be an object")
         return None
     obj = ctx.mapping(raw, _SLIDE_KEYS)
     _check_version_keys(ctx, obj, level)
+    shot_name = _slide_shot_name(ctx, obj, level)
     claim = ctx.bool_(obj, "claim", default=False)
     source = _parse_source_indices(ctx, obj, sources)
     if claim and "source" not in obj:
@@ -622,9 +692,20 @@ def _parse_slide(
         if "duration" in obj
         else None
     )
-    scene = parse_scene(ctx.at("scene"), obj["scene"]) if "scene" in obj else None
-    if isinstance(scene, LayerScene):
-        scene = resolve_images(ctx.at("scene"), obj, scene, base)
+    scene: LayerScene | TemplateScene | None = None
+    actors: list[ActorSpec] = []
+    if "scene" in obj and not shot_name:
+        scene_ctx = ctx.at("scene")
+        raw_scene, ids = (
+            split_layer_ids(scene_ctx, obj["scene"]) if level >= SHOT_LEVEL else (obj["scene"], {})
+        )
+        scene = parse_scene(scene_ctx, raw_scene)
+        if scene is not None and level >= SHOT_LEVEL:
+            actors = build_actors(scene_ctx, scene, ids)
+        if isinstance(scene, LayerScene):
+            resolved = resolve_images(scene_ctx, obj, scene, base)
+            actors = shift_actors(actors, scene, resolved)
+            scene = resolved
     slide = Slide(
         tag=_text(ctx, obj, "tag", max_chars=MAX_TAG_CHARS),
         title=_text(ctx, obj, "title", required=True, max_chars=MAX_TITLE_CHARS),
@@ -642,15 +723,20 @@ def _parse_slide(
         sfx=_parse_sfx(ctx, obj, base, level),
         music_cut=_parse_music_cut(ctx, obj),
         living=ctx.bool_(obj, "living", default=False),
-        particles=_parse_particles(ctx, obj),
+        particles=parse_particles(ctx, obj),
         auto_sfx=ctx.bool_(obj, "auto_sfx", default=True),
         actions=_parse_actions(ctx, obj),
+        shot=shot_name,
+        moves=parse_moves(ctx, obj) if level >= SHOT_LEVEL else (),
     )
     if claim and any(image.kind == "illustration" for image in slide_images(slide)):
         ctx.at("claim").error("an AI illustration cannot carry a claim")
     if slide.motion in V25_MOTIONS and not slide.living:
         ctx.at("motion").error("continue and push_in need living: true")
-    return slide
+    plain = (
+        _plain_shot(ctx, slide, scene, actors) if level >= SHOT_LEVEL and not shot_name else None
+    )
+    return slide, plain
 
 
 def _check_continue(pairs: list[tuple[Ctx, Slide | None]]) -> None:
@@ -687,24 +773,34 @@ def _parse_slides(
     sources: tuple[Source, ...] | None,
     level: int,
     base: Path,
-) -> tuple[Slide, ...]:
+) -> tuple[tuple[Slide, ...], dict[str, Shot]]:
+    """The slides and the one-slide shots of 2.6 slides that name no ``shot``."""
     slides_ctx = ctx.at("slides")
     if "slides" not in obj:
         slides_ctx.missing()
-        return ()
+        return (), {}
     pairs = slides_ctx.items(obj["slides"])
     if isinstance(obj["slides"], list) and not MIN_SLIDES <= len(pairs) <= MAX_SLIDES:
         slides_ctx.error(f"must contain {MIN_SLIDES}–{MAX_SLIDES} slides")
-    parsed = [(child, _parse_slide(child, raw, sources, level, base)) for child, raw in pairs]
+    results = [(child, _parse_slide(child, raw, sources, level, base)) for child, raw in pairs]
+    parsed = [(child, r[0] if r is not None else None) for child, r in results]
     _check_slide_ids(parsed)
     _check_continue(parsed)
     if parsed and parsed[0][1] is not None and parsed[0][1].transition != "cut":
         parsed[0][0].at("transition").warning("the first slide has no previous slide (ignored)")
-    return tuple(
-        replace(slide, id=slide.id or f"s{index:02d}")
-        for index, (_, slide) in enumerate(parsed, start=1)
-        if slide is not None
-    )
+    slides: list[Slide] = []
+    plain: dict[str, Shot] = {}
+    for index, (_, result) in enumerate(results, start=1):
+        if result is None:
+            continue
+        slide, shot = result
+        slide = replace(slide, id=slide.id or f"s{index:02d}")
+        if shot is not None:
+            shot_id = plain_shot_id(slide.id)
+            plain[shot_id] = replace(shot, id=shot_id)
+            slide = replace(slide, shot=shot_id)
+        slides.append(slide)
+    return tuple(slides), plain
 
 
 def _check_total_duration(ctx: Ctx, slides: tuple[Slide, ...]) -> None:
@@ -728,10 +824,19 @@ def _parse_script(ctx: Ctx, data: Mapping[str, Any], path: Path) -> Script:
     title = _text(ctx, data, "title", required=True)
     sources = _parse_sources(ctx, data)
     level = SCHEMA_LEVELS.get(version, 0)
-    slides = _parse_slides(ctx, data, sources, level, path.parent)
+    if level < SHOT_LEVEL and "shots" in data:
+        ctx.at("shots").error(f'requires schema_version "{SHOT_SCHEMA_VERSION}"')
+    slides, plain = _parse_slides(ctx, data, sources, level, path.parent)
+    shots: dict[str, Shot] = {}
+    script = Script(version, title, sources or (), slides, path)
+    if level >= SHOT_LEVEL:
+        shots = {**parse_shots(ctx, data, None), **plain}
+        shots = with_part_actors(shots, slides)
+        script = Script(version, title, sources or (), slides, path, MappingProxyType(shots))
+        ctx.issues.items.extend(check_shot_slides(script))
     if not ctx.issues.errors:
         _check_total_duration(ctx, slides)
-    return Script(version, title, sources or (), slides, path)
+    return script
 
 
 def load_script(path: Path) -> tuple[Script, list[Issue]]:

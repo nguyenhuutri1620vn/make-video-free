@@ -23,7 +23,9 @@ from history_shorts.ffmpeg import (
     mux_cmd,
     parse_version,
     probe,
+    rawvideo_segment_cmd,
     run,
+    run_piped,
 )
 
 INFO = FfmpegInfo(Path("ffmpeg"), Path("ffprobe"), (8, 1))
@@ -137,6 +139,24 @@ def test_concat_cmd_exact() -> None:
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
         "-i", "/t/list.txt", "-c", "copy", "/t/v.mp4",
     ]  # fmt: skip
+
+
+def test_rawvideo_segment_cmd_is_list_without_shell() -> None:  # M14 encode
+    cmd = rawvideo_segment_cmd(INFO, Path("/a b/seg 01.mp4"), 30, 20, gop=45, threads=2)
+    assert isinstance(cmd, list) and all(isinstance(part, str) for part in cmd)
+    assert cmd == [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1080x1920", "-r", "30", "-i", "-",
+        "-c:v", "libx264", "-threads", "2", "-preset", "medium", "-crf", "20",
+        "-g", "45", "-force_key_frames", "0",
+        "-pix_fmt", "yuv420p", "-r", "30", "-an", "/a b/seg 01.mp4",
+    ]  # fmt: skip
+
+
+def test_rawvideo_segment_cmd_defaults_leave_gop_and_threads_to_x264() -> None:
+    cmd = rawvideo_segment_cmd(INFO, Path("s.mp4"), 25, 18)
+    assert "-g" not in cmd and "-threads" not in cmd
+    assert cmd[cmd.index("-r") + 1] == "25" and cmd[cmd.index("-crf") + 1] == "18"
 
 
 def test_mux_with_music_exact() -> None:
@@ -483,3 +503,68 @@ def test_has_audio_reads_ffprobe_output() -> None:
         raise OSError("boom")
 
     assert not has_audio(info, Path("a.m4a"), broken)
+
+
+# ---------------------------------------------------------------- piped runner (M14)
+
+
+def _python(code: str) -> list[str]:
+    return [sys.executable, "-c", code]
+
+
+def test_run_piped_feeds_every_chunk(tmp_path: Path) -> None:
+    out = tmp_path / "got.bin"
+    code = f"import sys; open({str(out)!r}, 'wb').write(sys.stdin.buffer.read())"
+    run_piped(_python(code), [b"ab", b"cd"], tmp_path / "err.log", verbose=False)
+    assert out.read_bytes() == b"abcd"
+
+
+def test_run_piped_failure_raises_with_stderr_tail(tmp_path: Path) -> None:
+    code = "import sys; sys.stdin.buffer.read(); print('bad frame', file=sys.stderr); sys.exit(3)"
+    with pytest.raises(FfmpegFailed, match="bad frame"):
+        run_piped(_python(code), [b"x"], tmp_path / "err.log", verbose=False)
+
+
+def test_run_piped_reader_gone_raises(tmp_path: Path) -> None:
+    chunks = (b"x" * 65536 for _ in range(200))  # more than a pipe buffer
+    with pytest.raises(FfmpegFailed):
+        run_piped(_python("import sys; sys.exit(0)"), chunks, tmp_path / "e.log", verbose=False)
+
+
+def test_run_piped_kills_the_process_when_frames_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[subprocess.Popen[bytes]] = []
+    real = subprocess.Popen
+
+    def spy(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+        assert kwargs.get("shell") is not True
+        started.append(real(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", spy)
+
+    def frames() -> Any:
+        yield b"x"
+        raise RuntimeError("frame broke")
+
+    with pytest.raises(RuntimeError, match="frame broke"):
+        run_piped(
+            _python("import time; time.sleep(30)"), frames(), tmp_path / "e.log", verbose=False
+        )
+    assert started and started[0].returncode is not None  # killed and reaped
+
+
+def test_run_piped_closes_the_frame_generator_when_the_pipe_breaks(tmp_path: Path) -> None:
+    closed: list[bool] = []
+
+    def frames() -> Any:
+        try:
+            while True:
+                yield b"x" * 65536
+        finally:
+            closed.append(True)
+
+    with pytest.raises(FfmpegFailed):
+        run_piped(_python("import sys; sys.exit(0)"), frames(), tmp_path / "e.log", verbose=False)
+    assert closed == [True]

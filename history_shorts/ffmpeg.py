@@ -6,6 +6,7 @@ unchanged: no quoting is needed because no shell ever parses them.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -13,10 +14,10 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, cast
 
 from .config import AudioSpec, LivingSpec
 from .errors import FfmpegFailed, FfmpegMissing, FfmpegTooOld
@@ -421,10 +422,38 @@ def concat_list_text(clips: list[Path]) -> str:
 
 
 def concat_cmd(info: FfmpegInfo, list_file: Path, out: Path) -> list[str]:
-    """Join clips without re-encoding."""
+    """Join clips (or the M14 shot segments) without re-encoding."""
     return [
         str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(out),
+    ]  # fmt: skip
+
+
+def rawvideo_segment_cmd(
+    info: FfmpegInfo,
+    out: Path,
+    fps: int,
+    crf: int,
+    *,
+    gop: int | None = None,
+    threads: int | None = None,
+) -> list[str]:
+    """Encode RGB24 1080x1920 frames read from stdin into one silent H.264 segment (M14).
+
+    ``-force_key_frames 0`` makes the first frame a keyframe, which is all a stream-copy join
+    needs; ``gop`` (``-g``, the segment's frame count) adds no periodic keyframes, though
+    x264's scene-cut detection may add some inside (harmless to the join). ``threads`` fixes
+    libx264's thread count: its output depends on it, so a fixed value keeps the video the
+    same for any number of parallel segments.
+    """
+    cap = [] if threads is None else ["-threads", str(threads)]
+    keys = [] if gop is None else ["-g", str(gop), "-force_key_frames", "0"]
+    return [
+        str(info.ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{CANVAS_W}x{CANVAS_H}", "-r", str(fps),
+        "-i", "-",
+        "-c:v", "libx264", *cap, "-preset", X264_PRESET, "-crf", str(crf), *keys,
+        "-pix_fmt", "yuv420p", "-r", str(fps), "-an", str(out),
     ]  # fmt: skip
 
 
@@ -710,6 +739,65 @@ def run(cmd: list[str], *, verbose: bool) -> None:
     if result.returncode != 0:
         tail = "\n".join(result.stderr.splitlines()[-STDERR_TAIL_LINES:])
         raise FfmpegFailed(cmd, tail)
+
+
+def run_piped(cmd: list[str], chunks: Iterable[bytes], log: Path, *, verbose: bool) -> None:
+    """Run ``cmd`` without a shell, writing every chunk to its stdin (M14 frame encoding).
+
+    stderr goes to the file ``log``, so a chatty FFmpeg never blocks the writer. On any
+    exception, ``KeyboardInterrupt`` included, the process is killed and reaped before the
+    exception propagates. A non-zero exit, or an FFmpeg that stops reading early, raises
+    ``FfmpegFailed`` with the last stderr lines.
+    """
+    if verbose:
+        logger.debug("running: %s", shlex.join(cmd))
+    with log.open("wb") as err, contextlib.closing(_Closer(chunks)):
+        try:
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err
+            )
+        except OSError as exc:
+            raise FfmpegFailed(cmd, f"cannot run {cmd[0]}: {exc}") from exc
+        stdin = cast("IO[bytes]", proc.stdin)
+        try:
+            broken = _feed(stdin, chunks)
+            code = proc.wait()
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            with contextlib.suppress(OSError):
+                stdin.close()
+            raise
+    if code != 0 or broken:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        tail = "\n".join(lines[-STDERR_TAIL_LINES:]) or "stopped reading its input"
+        raise FfmpegFailed(cmd, tail)
+
+
+class _Closer:
+    """Closes ``chunks`` when it is a generator, so its ``finally`` blocks run at once even
+    when the pipe broke or an exception stopped the writing."""
+
+    def __init__(self, chunks: Iterable[bytes]) -> None:
+        self.chunks = chunks
+
+    def close(self) -> None:
+        close = getattr(self.chunks, "close", None)
+        if callable(close):
+            close()
+
+
+def _feed(stdin: IO[bytes], chunks: Iterable[bytes]) -> bool:
+    """Write and close; ``True`` when the reader went away first (a broken pipe)."""
+    try:
+        for chunk in chunks:
+            stdin.write(chunk)
+        stdin.close()
+    except BrokenPipeError:
+        with contextlib.suppress(BrokenPipeError):
+            stdin.close()
+        return True
+    return False
 
 
 def _opt_float(value: Any) -> float | None:

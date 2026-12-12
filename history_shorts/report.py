@@ -13,6 +13,7 @@ from history_shorts.audio import AudioPlan
 from history_shorts.config import Script, Source, Theme
 from history_shorts.errors import Issue
 from history_shorts.ffmpeg import FfmpegInfo
+from history_shorts.shots.timeline import ShotSpan
 from history_shorts.video import RenderOptions
 
 REPORT_SUFFIX = ".report.json"
@@ -74,6 +75,28 @@ def _slide_rows(slides: Sequence[Path], durations: Sequence[float], base: Path) 
     ]
 
 
+def _plain_slide_rows(durations: Sequence[float]) -> list[object]:
+    """Slide rows of an animated-shot render: there are no slide PNGs."""
+    return [
+        {"index": number, "duration": round(seconds, 3)}
+        for number, seconds in enumerate(durations, start=1)
+    ]
+
+
+def _shot_rows(spans: Sequence[ShotSpan]) -> list[object]:
+    """One row per shot: its id, absolute span, 1-based slide numbers and entry transition."""
+    return [
+        {
+            "id": span.shot.id,
+            "start": round(span.start, 3),
+            "end": round(span.end, 3),
+            "slides": [index + 1 for index in span.slides],
+            "transition": span.shot.transition.kind,
+        }
+        for span in spans
+    ]
+
+
 def _audio_section(plan: AudioPlan, durations: Sequence[float], base: Path) -> dict[str, object]:
     """The ``audio`` block (A.1.8): the manifest and, per voiced slide, its voice and length."""
     return {
@@ -101,21 +124,27 @@ def build_report(
     warnings: Sequence[Issue | str],
     info: FfmpegInfo,
     audio: AudioPlan | None = None,
+    spans: Sequence[ShotSpan] | None = None,
 ) -> dict[str, object]:
     """Everything needed to reproduce and audit a render. PNG paths are relative to the
-    report's directory; ``timings`` are seconds per phase. ``audio`` adds the narration block."""
+    report's directory; ``timings`` are seconds per phase. ``audio`` adds the narration block;
+    ``spans`` (an animated-shot render, which writes no slide PNGs) adds the ``shots`` list."""
     base = opts.out.parent
     data: dict[str, object] = {
         "script_sha256": _sha256(script.path),
         "theme_sha256": _sha256(theme.path),
         "music_sha256": _sha256(opts.music) if opts.music is not None else None,
-        "slides": _slide_rows(slides, durations, base),
+        "slides": _plain_slide_rows(durations)
+        if spans is not None
+        else _slide_rows(slides, durations, base),
         "total_duration": round(sum(durations), 3),
         "warnings": [w.format() if isinstance(w, Issue) else w for w in warnings],
         "versions": _versions(info),
         "timings": {name: round(seconds, 3) for name, seconds in timings.items()},
         "sources": [{"text": s.text, "type": s.type} for s in script.sources],
     }
+    if spans is not None:
+        data["shots"] = _shot_rows(spans)
     if audio is not None:
         data["audio"] = _audio_section(audio, durations, base)
     if opts.sfx_volume != 1:

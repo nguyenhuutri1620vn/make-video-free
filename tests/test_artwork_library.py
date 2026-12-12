@@ -69,4 +69,4 @@ def test_co_loa_example_validates(theme: Any) -> None:
     path = Path(__file__).resolve().parents[1] / "examples" / "co_loa" / "script.json"
     script, warnings = load_script(path)
     errors = [i for i in check_all(script, theme) if i.severity == "error"]
-    assert errors == [] and script.schema_version == "2.3"
+    assert errors == [] and script.schema_version == "2.6"  # the M14 pilot

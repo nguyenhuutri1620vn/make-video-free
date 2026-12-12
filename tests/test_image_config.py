@@ -80,7 +80,7 @@ def _scene(script: Script) -> LayerScene:
 
 
 def test_version() -> None:
-    assert IMAGE_SCHEMA_VERSION == "2.5" and SUPPORTED_SCHEMA_VERSIONS[-1] == "2.5"
+    assert IMAGE_SCHEMA_VERSION == "2.5" and "2.5" in SUPPORTED_SCHEMA_VERSIONS
     assert SCHEMA_LEVELS[IMAGE_SCHEMA_VERSION] == IMAGE_LEVEL == 5
 
 
