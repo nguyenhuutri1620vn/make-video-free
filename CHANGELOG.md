@@ -109,3 +109,6 @@ Acceptance: AC-01..AC-15 met (see the README); owner sign-off on AC-03 and AC-04
 - One per-frame Cairo compositor for 2.6 scripts, frames piped to FFmpeg in fixed 4 s segments joined by stream copy (output independent of `--jobs`). `render --preview` writes `shots/<shot id>.png` contact sheets; the report gains a `shots` list. 2.0-2.5 scripts render exactly as before.
 - Limits: image layers are not supported inside declared shots, characters in a formation or boat crew cannot be moved alone, and `text_in` has no effect in a shot (spec A.9.5).
 
+## remix
+
+- `remix --script --video --out [--music --music-volume --sfx-volume --audio]`: a finished render with a new audio mix, the picture copied. It reuses the render's last step (`video.mux_video`), so with the same music the result is bit-identical; it refuses when the script, theme, voices or length changed since the render (checked against the render's report). About 6 s instead of 3 to 10 minutes for a music change.

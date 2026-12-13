@@ -761,6 +761,56 @@ def _add_audio_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _cmd_remix(args: argparse.Namespace) -> int:
+    """New audio (music, music volume) on a finished render; the picture is copied."""
+    from history_shorts import remix
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.ERROR,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+    script, theme, issues, plan = _load_and_check(args)
+    code = _print_report(issues)
+    if code != EXIT_OK or script is None or theme is None:
+        return code
+    return remix.run(args, (script, theme, issues, plan), print)
+
+
+def _add_remix_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    remix = sub.add_parser(
+        "remix",
+        help="same picture, new audio: mix a finished render again with other music (no re-render)",
+    )
+    remix.add_argument(
+        "--script", type=Path, required=True, help="the script the video was rendered from"
+    )
+    _add_theme_option(remix)
+    remix.add_argument(
+        "--video", type=Path, required=True, help="the finished render (its report next to it)"
+    )
+    remix.add_argument(
+        "--out", type=Path, required=True, help="new video, in the same folder as --video"
+    )
+    remix.add_argument(
+        "--music", type=Path, default=None, help="background music file (none = no music)"
+    )
+    remix.add_argument(
+        "--music-volume",
+        type=_volume(MAX_MUSIC_VOLUME),
+        default=None,
+        help="music volume, 0 to 2 (default: 0.25)",
+    )
+    remix.add_argument(
+        "--sfx-volume",
+        type=_volume(MAX_SFX_VOLUME),
+        default=None,
+        help="sound-effect volume, 0 to 2 (default: 1)",
+    )
+    _add_audio_option(remix)
+    remix.add_argument("--verbose", action="store_true", help="log every FFmpeg command")
+    remix.set_defaults(run=_cmd_remix)
+
+
 def _add_render_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     render = sub.add_parser("render", help="render the slides and assemble the MP4 video")
     render.add_argument("--script", type=Path, required=True, help="path to script.json")
@@ -812,9 +862,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(
         dest="command",
         required=True,
-        metavar="{render,validate,gallery,artwork,export-narration,audio-manifest}",
+        metavar="{render,remix,validate,gallery,artwork,export-narration,audio-manifest}",
     )
     _add_render_parser(sub)
+    _add_remix_parser(sub)
     _add_artwork_parser(sub)
     gallery = sub.add_parser("gallery", help="contact sheet of every role, facing and prop")
     _add_theme_option(gallery)

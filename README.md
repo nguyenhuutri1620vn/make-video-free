@@ -74,6 +74,17 @@ python tools/make_video.py --script examples/hai_ba_trung/script.json --music so
 
 PNGs are always written to `<out dir>/slides/` (also without `--preview`), atomically (`NN.png.tmp`, then rename). Existing `NN.png` files numbered beyond the slide count are never deleted; a `WARN` line lists them. `--debug-safe-zone` outlines the safe zone and regions.
 
+### New music without re-rendering
+
+`remix` puts a new audio mix (other music, music volume or sound-effect volume) on a finished render. The picture is copied as it is (`-c:v copy`) and the voices, sound effects and music are mixed by the same step `render` ends with, so it takes seconds instead of minutes; with the render's own music the result is bit-identical to the render.
+
+```bash
+python -m history_shorts remix --script s.json --audio voice/audio_manifest.json \
+  --video output/v1.mp4 --out output/v1-tre.mp4 --music music/sao_meo.mp3 --music-volume 0.3
+```
+
+It reads `<video>.report.json` and refuses (exit 3, "render it again") when the script, the theme or the voices (audio manifest) changed since the render, or the length differs. `--out` must be a new file in the folder of `--video`; the render it reuses is never touched. The new report is the old one with `music_sha256`, `timings` (`remix`, `total`) and `remixed_from` updated.
+
 ### Final videos
 
 `output/` holds drafts. When a video is approved, publish it into the single `final/` folder of the main checkout (also from a worktree):
