@@ -168,3 +168,44 @@ def test_local_moving_artwork_redraws_on_living_slide(tmp_path: Path, theme: Any
     assert redraws(layer, theme, folder)
     assert not redraws(layer, theme)  # not in the theme library
     assert _is_moving(layer, True, True, theme, folder)
+
+
+def _shot_frame(folder: Path, name: str, theme: Any, artwork: dict[str, Any] | None) -> bytes:
+    """First frame of a one-shot 2.6 script whose scene draws artwork ``name``."""
+    from history_shorts.shots.encode import bake_spans
+    from history_shorts.shots.timeline import build_timeline
+    from history_shorts.shots.transitions import LazyShots, frame_at
+
+    folder.mkdir(parents=True, exist_ok=True)
+    if artwork:
+        (folder / "artwork").mkdir(exist_ok=True)
+        for stem, body in artwork.items():
+            (folder / "artwork" / f"{stem}.json").write_text(json.dumps(body), encoding="utf-8")
+    layer = {"type": "artwork", "name": name, "x": 540, "y": 1100, "scale": 2, "id": "vat"}
+    data = {
+        "schema_version": "2.6",
+        "title": "Thử",
+        "sources": ["Nguồn thử nghiệm"],
+        "shots": {"s": {"scene": {"layers": [layer]}}},
+        "slides": [
+            {
+                "title": "A",
+                "shot": "s",
+                "moves": [{"actor": "vat", "at": 0, "for": 0.3, "to": {"x": 500}}],
+            }
+        ],
+    }
+    path = folder / "script.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    script, _ = load_script(path)
+    spans, issues = build_timeline(script, [0.5], theme.animation, theme.video.fps)
+    assert not [i for i in issues if i.severity == "error"], issues
+    baked = bake_spans(spans, script, theme, folder / "work")
+    return frame_at(LazyShots(baked, spans, theme), spans, 0.0)
+
+
+def test_local_artwork_draws_in_a_shot(tmp_path: Path, theme: Any) -> None:
+    """A 2.6 shot finds the script's own artwork (the shot baker gets the script folder)."""
+    local = _shot_frame(tmp_path / "v", "local_dagger", theme, {"local_dagger": _dagger(theme)})
+    shipped = _shot_frame(tmp_path / "w", "dagger", theme, None)
+    assert local == shipped

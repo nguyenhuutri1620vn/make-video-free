@@ -326,13 +326,17 @@ class _Baker:
         expanded = expand(shot.scene, theme)
         self.layers = expanded.layers
         overrides = shot.scene.depths if isinstance(shot.scene, LayerScene) else ()
-        planes = artwork_planes(self.layers, overrides, theme)
+        # M14: the script's own artwork/ folder is looked up before the theme library.
+        self.script_dir: Path = script.path.resolve().parent
+        planes = artwork_planes(self.layers, overrides, theme, self.script_dir)
         self.depths = effective_depths(self.layers, planes)[0]
         self.first = span.slides[0]
         self.style = expanded.style
         cache = EggshellCache()  # one per shot: parameter drawings reuse the eggshell
         self.ctx = SlideContext(script, theme, self.first, self.style, None, False, cache)
-        self.dctx = DrawContext(theme, theme.palette, self.style.seed, self.first, cache)
+        self.dctx = DrawContext(
+            theme, theme.palette, self.style.seed, self.first, cache, self.script_dir
+        )
 
     def save(self, name: str, array: np.ndarray[Any, Any]) -> Path:
         path = self.root / name
@@ -343,7 +347,7 @@ class _Baker:
         for piece in pieces:
             layer = piece.layer
             if isinstance(layer, ArtworkLayer) and (piece.only is not None or piece.skip):
-                art = artwork_library(self.theme, self.script.path.resolve().parent).get(
+                art = artwork_library(self.theme, self.script_dir).get(
                     layer.name, self.theme.palette
                 )
                 only = piece.only
@@ -421,14 +425,20 @@ class _Baker:
         if not self.span.shot.living:
             return
         for actor, piece in pieces.values():
-            if actor.kind == "layer" and _is_moving(self.layers[piece.k], True, True, self.theme):
+            if actor.kind == "layer" and _is_moving(
+                self.layers[piece.k], True, True, self.theme, self.script_dir
+            ):
                 log.debug(
                     "shot %s: layer actor %s is baked at rest (no loop)",
                     self.span.shot.id,
                     actor.id,
                 )
         for maybe in still:
-            if maybe is not None and maybe.skip and _is_moving(maybe.layer, True, True, self.theme):
+            if (
+                maybe is not None
+                and maybe.skip
+                and _is_moving(maybe.layer, True, True, self.theme, self.script_dir)
+            ):
                 log.debug(
                     "shot %s: layer %d has parts cut out, baked at rest (no loop)",
                     self.span.shot.id,
@@ -449,7 +459,11 @@ class _Baker:
             if piece is None:
                 joinable = False
                 continue
-            loop = living and not piece.skip and _is_moving(piece.layer, True, True, self.theme)
+            loop = (
+                living
+                and not piece.skip
+                and _is_moving(piece.layer, True, True, self.theme, self.script_dir)
+            )
             depth = self.depths[k]
             if loop:
                 runs.append((depth, [piece], True))
