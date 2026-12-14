@@ -112,3 +112,7 @@ Acceptance: AC-01..AC-15 met (see the README); owner sign-off on AC-03 and AC-04
 ## remix
 
 - `remix --script --video --out [--music --music-volume --sfx-volume --audio]`: a finished render with a new audio mix, the picture copied. It reuses the render's last step (`video.mux_video`), so with the same music the result is bit-identical; it refuses when the script, theme, voices or length changed since the render (checked against the render's report). About 6 s instead of 3 to 10 minutes for a music change.
+
+## Heads in the picture
+
+- Shot timeline check (render, `render --preview`): a figure whose head or headdress goes above the picture window (canvas y 290) in any frame of a shot is an error naming the shot, the camera move in effect and the fix (raise the camera `y`, zoom in less, or a shorter figure). Figures are followed along their moves through the camera and depth parallax; leaving through a side is allowed. Found a 760 px figure under a zoom centred at its waist that rendered with the head cut off.

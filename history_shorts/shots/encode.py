@@ -42,6 +42,7 @@ from history_shorts.errors import Issue, Issues, ValidationFailed
 from history_shorts.ffmpeg import FfmpegInfo
 from history_shorts.shots.bake import BakedShot, bake_shot
 from history_shorts.shots.characters import character_issues
+from history_shorts.shots.framing import head_issues
 from history_shorts.shots.timeline import ShotSpan, build_timeline
 from history_shorts.shots.transitions import LazyShots, frame_at, frame_count, match_issues
 from history_shorts.video import TEMP_PREFIX, RenderOptions, drop_temp, mux_video, partial_path
@@ -239,12 +240,14 @@ def timeline_issues(
     script: Script, theme: Theme, durations: list[float]
 ) -> tuple[list[ShotSpan], list[Issue]]:
     """The timeline with every warning and error found building it, checking ``match`` and
-    checking moving characters (formation or crew, FR-48 over the shot)."""
+    checking moving characters (formation or crew, FR-48 over the shot) and that no head is
+    cut off at the top of the picture."""
     spans, found = build_timeline(script, durations, theme.animation, theme.video.fps)
     return spans, [
         *found,
         *match_issues(spans, theme, script.path.name, script.path.resolve().parent),
         *character_issues(spans, script, theme),
+        *head_issues(spans, script, theme),
     ]
 
 
